@@ -305,10 +305,14 @@ export default function NewRequestScreen() {
             ))}
           </View>
 
-          {/* Priority */}
+          {/* Priority - Critical hidden for MST/Staff */}
           <Text style={[styles.label, { color: colors.textSecondary }]}>Priority</Text>
           <View style={styles.priorityRow}>
-            {PRIORITIES.map(p => (
+            {PRIORITIES.filter(p => {
+              const userRole = membership?.org_role || membership?.properties?.[0]?.role;
+              const isMstOrStaff = ['mst', 'staff'].includes(userRole || '');
+              return !(isMstOrStaff && p.value === 'critical');
+            }).map(p => (
               <TouchableOpacity
                 key={p.value}
                 style={[

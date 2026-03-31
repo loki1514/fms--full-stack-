@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, FlatList, Pressable, RefreshControl } from 'react-native';
+import { View, Text, StyleSheet, FlatList, Pressable, RefreshControl, TextInput, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, { useSharedValue, useAnimatedStyle, withSpring, withTiming, withDelay } from 'react-native-reanimated';
@@ -297,16 +297,27 @@ function AnimatedEmptyState({ loading }: { loading: boolean }) {
 }
 
 export default function RequestsScreen() {
-  const { colors } = useTheme();
+  const { colors, theme } = useTheme();
   const router = useRouter();
   const { activeTickets, completedTickets, loading, fetchTickets } = useTickets();
   const [filter, setFilter] = useState<'all' | 'active' | 'completed'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Filter tickets by search query (ticket number or title)
+  const filteredBySearch = (tickets: TicketRow[]) => {
+    if (!searchQuery.trim()) return tickets;
+    const query = searchQuery.toLowerCase();
+    return tickets.filter(t => 
+      (t.ticket_number?.toLowerCase().includes(query)) ||
+      t.title.toLowerCase().includes(query)
+    );
+  };
 
   const displayTickets = filter === 'active'
-    ? activeTickets
+    ? filteredBySearch(activeTickets)
     : filter === 'completed'
-      ? completedTickets
-      : [...activeTickets, ...completedTickets];
+      ? filteredBySearch(completedTickets)
+      : filteredBySearch([...activeTickets, ...completedTickets]);
 
   // Header animations
   const headerY = useSharedValue(-20);
@@ -378,6 +389,23 @@ export default function RequestsScreen() {
           index={2}
         />
       </Animated.View>
+
+      {/* Search by Ticket ID */}
+      <View style={[styles.searchContainer, { backgroundColor: theme === 'dark' ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.03)' }]}>
+        <Ionicons name="search" size={18} color={colors.textTertiary} />
+        <TextInput
+          style={[styles.searchInput, { color: colors.textPrimary }]}
+          placeholder="Search by ticket # or title..."
+          placeholderTextColor={colors.textTertiary}
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+        />
+        {searchQuery.length > 0 && (
+          <TouchableOpacity onPress={() => setSearchQuery('')}>
+            <Ionicons name="close-circle" size={18} color={colors.textTertiary} />
+          </TouchableOpacity>
+        )}
+      </View>
 
       {/* Ticket List */}
       <FlatList
@@ -499,4 +527,19 @@ const styles = StyleSheet.create({
   },
   emptyTitle: { ...Typography.headlineMedium, marginBottom: Spacing.sm },
   emptySubtitle: { ...Typography.bodyMedium, textAlign: 'center' },
+  searchContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: Spacing.lg,
+    marginBottom: Spacing.md,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    borderRadius: Radius.md,
+    gap: Spacing.sm,
+  },
+  searchInput: {
+    flex: 1,
+    ...Typography.bodyMedium,
+    paddingVertical: 4,
+  },
 });
