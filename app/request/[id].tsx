@@ -54,6 +54,12 @@ export default function TicketDetailScreen() {
   // Comment input state
   const [commentText, setCommentText] = useState('');
   const [submittingComment, setSubmittingComment] = useState(false);
+  
+  // Edit mode state
+  const [isEditing, setIsEditing] = useState(false);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const fetchTicket = useCallback(async () => {
     if (!id) return;
@@ -140,7 +146,34 @@ export default function TicketDetailScreen() {
       ]
     );
   };
-    if (!ticket || !commentText.trim()) return;
+
+  const handleSaveEdit = async () => {
+    if (!ticket || !editTitle.trim()) return;
+    
+    setSavingEdit(true);
+    try {
+      const { error } = await supabase
+        .from('tickets')
+        .update({
+          title: editTitle.trim(),
+          description: editDescription.trim(),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', ticket.id);
+
+      if (error) throw error;
+      
+      setIsEditing(false);
+      showSuccess('Changes saved', 'Your request has been updated');
+      await fetchTicket();
+    } catch (err: any) {
+      showError('Error', err.message);
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleAddComment = async () => {
     
     setSubmittingComment(true);
     try {
@@ -247,10 +280,95 @@ export default function TicketDetailScreen() {
           </View>
         </View>
 
-        {/* Title + Description */}
-        <Text style={[styles.ticketTitle, { color: colors.textPrimary }]}>{ticket.title}</Text>
-        {ticket.description && (
-          <Text style={[styles.ticketDesc, { color: colors.textSecondary }]}>{ticket.description}</Text>
+        {/* Title + Description (View/Edit Mode) */}
+        {isEditing ? (
+          <View style={styles.editContainer}>
+            <Text style={[styles.editLabel, { color: colors.textTertiary }]}>Title</Text>
+            <TextInput
+              style={[styles.editInput, { 
+                color: colors.textPrimary, 
+                backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.03)',
+                borderColor: colors.border,
+              }]}
+              value={editTitle}
+              onChangeText={setEditTitle}
+              placeholder="Enter title..."
+              placeholderTextColor={colors.textTertiary}
+              maxLength={100}
+            />
+            
+            <Text style={[styles.editLabel, { color: colors.textTertiary, marginTop: Spacing.sm }]}>
+              Description
+            </Text>
+            <TextInput
+              style={[styles.editInput, styles.editTextArea, { 
+                color: colors.textPrimary,
+                backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.03)',
+                borderColor: colors.border,
+              }]}
+              value={editDescription}
+              onChangeText={setEditDescription}
+              placeholder="Enter description..."
+              placeholderTextColor={colors.textTertiary}
+              multiline
+              maxLength={500}
+              numberOfLines={4}
+            />
+            
+            <View style={styles.editButtons}>
+              <TouchableOpacity
+                style={[styles.editButton, styles.cancelEditButton, { borderColor: colors.border }]}
+                onPress={() => {
+                  setIsEditing(false);
+                  setEditTitle(ticket.title);
+                  setEditDescription(ticket.description || '');
+                }}
+                disabled={savingEdit}
+              >
+                <Text style={[styles.editButtonText, { color: colors.textSecondary }]}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.editButton, styles.saveEditButton, { 
+                  backgroundColor: editTitle.trim() ? Colors.primary : colors.border,
+                  opacity: editTitle.trim() && !savingEdit ? 1 : 0.5,
+                }]}
+                onPress={handleSaveEdit}
+                disabled={!editTitle.trim() || savingEdit}
+              >
+                {savingEdit ? (
+                  <ActivityIndicator size="small" color="#FFF" />
+                ) : (
+                  <Text style={[styles.editButtonText, { color: '#FFF' }]}>Save</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : (
+          <>
+            <View style={styles.titleRow}>
+              <Text style={[styles.ticketTitle, { color: colors.textPrimary, flex: 1 }]}>
+                {ticket.title}
+              </Text>
+              {/* Edit button - only for open tickets not yet assigned */}
+              {ticket.status === 'open' && !ticket.assigned_to && (
+                <TouchableOpacity
+                  style={styles.editIconButton}
+                  onPress={() => {
+                    setEditTitle(ticket.title);
+                    setEditDescription(ticket.description || '');
+                    setIsEditing(true);
+                  }}
+                >
+                  <Ionicons name="pencil" size={20} color={Colors.primary} />
+                </TouchableOpacity>
+              )}
+            </View>
+            {ticket.description && (
+              <Text style={[styles.ticketDesc, { color: colors.textSecondary }]}>
+                {ticket.description}
+              </Text>
+            )}
+          </>
         )}
 
         {/* Info Grid */}
@@ -562,5 +680,59 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginLeft: Spacing.sm,
+  },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  editIconButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'rgba(112, 143, 150, 0.1)',
+  },
+  editContainer: {
+    marginBottom: Spacing.md,
+  },
+  editLabel: {
+    ...Typography.labelMedium,
+    marginBottom: 6,
+  },
+  editInput: {
+    ...Typography.bodyMedium,
+    borderWidth: 1,
+    borderRadius: Radius.md,
+    padding: Spacing.sm,
+  },
+  editTextArea: {
+    minHeight: 100,
+    textAlignVertical: 'top',
+  },
+  editButtons: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: Spacing.sm,
+    marginTop: Spacing.md,
+  },
+  editButton: {
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: Radius.md,
+    minWidth: 80,
+    alignItems: 'center',
+  },
+  cancelEditButton: {
+    borderWidth: 1,
+  },
+  saveEditButton: {
+    backgroundColor: Colors.primary,
+  },
+  editButtonText: {
+    ...Typography.bodyMedium,
+    fontWeight: '600',
   },
 });
