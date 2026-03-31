@@ -7,6 +7,10 @@ import { ThemeProvider, useTheme } from '@/context/ThemeContext';
 import { useLoadFonts } from '@/hooks/useFonts';
 import { Colors } from '@/theme/colors';
 import { ToastProvider, ErrorBoundary } from '@/components/feedback';
+import { initSentry, setSentryUser } from '@/lib/sentry';
+
+// Initialize Sentry immediately
+initSentry();
 
 function AppContent() {
   const { colors } = useTheme();

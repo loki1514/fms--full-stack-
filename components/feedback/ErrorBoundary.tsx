@@ -5,6 +5,7 @@
 
 import React, { Component, ReactNode } from 'react';
 import { View, Text, StyleSheet, Pressable, ScrollView } from 'react-native';
+import { captureException } from '@/lib/sentry';
 
 interface Props {
   children: ReactNode;
@@ -36,11 +37,14 @@ export class ErrorBoundary extends Component<Props, State> {
       console.error('ErrorBoundary caught an error:', error, errorInfo);
     }
     
+    // Report to Sentry
+    captureException(error, {
+      componentStack: errorInfo.componentStack,
+      ...this.state,
+    });
+    
     // Call optional error handler
     this.props.onError?.(error, errorInfo);
-    
-    // TODO: Send to error reporting service (Sentry, etc.)
-    // reportError(error, errorInfo);
   }
 
   handleReset = () => {
