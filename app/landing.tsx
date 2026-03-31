@@ -107,42 +107,37 @@ export default function LandingScreen() {
 
   return (
     <View style={styles.container}>
-      <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
+      <StatusBar barStyle="dark-content" translucent backgroundColor="transparent" />
       <ImageBackground
         source={require('../public/landing-hero.jpg')}
         style={styles.backgroundImage}
         resizeMode="cover"
       >
-        {/* Top gradient */}
+        {/* Top gradient - Light theme overlay */}
         <LinearGradient
           colors={[
-            'rgba(5,12,14,0.85)',
-            'rgba(5,12,14,0.65)',
-            'rgba(5,12,14,0.42)',
-            'rgba(5,12,14,0.24)',
-            'rgba(5,12,14,0.12)',
-            'rgba(5,12,14,0.04)',
-            'rgba(5,12,14,0.01)',
+            'rgba(255,255,255,0.95)',
+            'rgba(255,255,255,0.75)',
+            'rgba(255,255,255,0.50)',
+            'rgba(255,255,255,0.25)',
+            'rgba(255,255,255,0.10)',
             'transparent',
           ]}
-          locations={[0, 0.12, 0.28, 0.42, 0.58, 0.72, 0.88, 1]}
+          locations={[0, 0.15, 0.35, 0.55, 0.80, 1]}
           style={styles.topGradient}
         />
 
-        {/* Bottom gradient */}
+        {/* Bottom gradient - Light theme overlay */}
         <LinearGradient
           colors={[
             'transparent',
-            'rgba(5,12,14,0.01)',
-            'rgba(5,12,14,0.06)',
-            'rgba(5,12,14,0.16)',
-            'rgba(5,12,14,0.32)',
-            'rgba(5,12,14,0.52)',
-            'rgba(5,12,14,0.72)',
-            'rgba(5,12,14,0.88)',
-            'rgba(5,12,14,0.96)',
+            'rgba(255,255,255,0.10)',
+            'rgba(255,255,255,0.30)',
+            'rgba(255,255,255,0.60)',
+            'rgba(255,255,255,0.85)',
+            'rgba(250,251,252,1)',
           ]}
-          locations={[0, 0.05, 0.14, 0.26, 0.40, 0.55, 0.70, 0.85, 1]}
+          locations={[0, 0.15, 0.30, 0.50, 0.75, 1]}
           style={styles.bottomGradient}
         />
 
@@ -154,7 +149,7 @@ export default function LandingScreen() {
                 source={require('../public/autopilot-logo-new.png')}
                 style={styles.logo}
                 resizeMode="contain"
-                tintColor="#FFFFFF"
+                tintColor="#1A2332"
               />
             </Animated.View>
             
@@ -164,7 +159,7 @@ export default function LandingScreen() {
                 onPressIn={handleLoginPressIn}
                 onPressOut={handleLoginPressOut}
               >
-                <Animated.View style={[styles.loginBtn, buttonScale]} >
+                <Animated.View style={[styles.loginBtn]} >
                   <Text style={styles.loginBtnText}>LOG IN</Text>
                 </Animated.View>
               </Pressable>
@@ -210,7 +205,7 @@ const STATUSBAR_HEIGHT =
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#050C0E',
+    backgroundColor: '#FAFBFC',
   },
   backgroundImage: {
     flex: 1,
@@ -251,13 +246,13 @@ const styles = StyleSheet.create({
     width: 130,
   },
   loginBtn: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#1A2332',
     paddingVertical: 9,
     paddingHorizontal: 20,
     borderRadius: 7,
   },
   loginBtnText: {
-    color: '#000000',
+    color: '#FFFFFF',
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 2,
@@ -267,15 +262,12 @@ const styles = StyleSheet.create({
     paddingBottom: Platform.OS === 'ios' ? 56 : 44,
   },
   heading: {
-    color: '#FFFFFF',
+    color: '#1A2332',
     fontSize: 34,
     fontWeight: '700',
     lineHeight: 44,
     letterSpacing: -0.5,
     marginBottom: 16,
-    textShadowColor: 'rgba(0,0,0,0.55)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 10,
   },
   subtitleRow: {
     flexDirection: 'row',
@@ -284,17 +276,14 @@ const styles = StyleSheet.create({
   verticalLine: {
     width: 1.5,
     height: 16,
-    backgroundColor: 'rgba(255,255,255,0.55)',
+    backgroundColor: 'rgba(26, 35, 50, 0.35)',
     marginRight: 10,
   },
   subtitleText: {
-    color: 'rgba(255,255,255,0.7)',
+    color: 'rgba(26, 35, 50, 0.55)',
     fontSize: 13,
     fontWeight: '400',
     fontStyle: 'italic',
-    textShadowColor: 'rgba(0,0,0,0.35)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 6,
   },
   getStartedBtn: {
     flexDirection: 'row',

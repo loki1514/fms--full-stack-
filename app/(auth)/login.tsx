@@ -2,18 +2,16 @@ import React, { useState, useEffect } from 'react';
 import {
   View, Text, TextInput, Pressable, StyleSheet,
   KeyboardAvoidingView, Platform, ActivityIndicator,
+  ScrollView,
 } from 'react-native';
 import Animated, { useSharedValue, useAnimatedStyle, withSpring, withTiming, withDelay } from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 import { useAuth } from '@/hooks/useAuth';
-import { useTheme } from '@/context/ThemeContext';
 import { Colors } from '@/theme/colors';
-import { Spacing, Radius, Typography, Shadows } from '@/theme/theme';
 import { springs } from '@/animations/reanimated-presets';
 
 export default function LoginScreen() {
   const { signIn } = useAuth();
-  const { theme, colors } = useTheme();
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -21,42 +19,31 @@ export default function LoginScreen() {
   const [error, setError] = useState('');
 
   // Animation values
-  const logoScale = useSharedValue(0);
-  const logoRotate = useSharedValue('-180deg');
+  const logoOpacity = useSharedValue(0);
+  const logoY = useSharedValue(-20);
   const titleOpacity = useSharedValue(0);
-  const titleX = useSharedValue(-20);
-  const subtitleOpacity = useSharedValue(0);
-  const cardY = useSharedValue(50);
+  const cardY = useSharedValue(30);
   const cardOpacity = useSharedValue(0);
   const footerOpacity = useSharedValue(0);
   const buttonScale = useSharedValue(1);
 
   useEffect(() => {
     // Staggered entrance animations
-    logoScale.value = withDelay(200, withSpring(1, springs.bouncy));
-    logoRotate.value = withDelay(200, withSpring('0deg', springs.bouncy));
-    titleOpacity.value = withDelay(300, withTiming(1, { duration: 400 }));
-    titleX.value = withDelay(300, withSpring(0, springs.smooth));
-    subtitleOpacity.value = withDelay(400, withTiming(1, { duration: 400 }));
-    cardY.value = withDelay(250, withSpring(0, springs.smooth));
-    cardOpacity.value = withDelay(250, withTiming(1, { duration: 400 }));
-    footerOpacity.value = withDelay(700, withTiming(1, { duration: 400 }));
+    logoOpacity.value = withDelay(100, withTiming(1, { duration: 500 }));
+    logoY.value = withDelay(100, withSpring(0, springs.smooth));
+    titleOpacity.value = withDelay(250, withTiming(1, { duration: 400 }));
+    cardY.value = withDelay(350, withSpring(0, springs.smooth));
+    cardOpacity.value = withDelay(350, withTiming(1, { duration: 500 }));
+    footerOpacity.value = withDelay(600, withTiming(1, { duration: 400 }));
   }, []);
 
   const logoStyle = useAnimatedStyle(() => ({
-    transform: [
-      { scale: logoScale.value },
-      { rotate: logoRotate.value },
-    ],
+    opacity: logoOpacity.value,
+    transform: [{ translateY: logoY.value }],
   }));
 
   const titleStyle = useAnimatedStyle(() => ({
     opacity: titleOpacity.value,
-    transform: [{ translateX: titleX.value }],
-  }));
-
-  const subtitleStyle = useAnimatedStyle(() => ({
-    opacity: subtitleOpacity.value,
   }));
 
   const cardStyle = useAnimatedStyle(() => ({
@@ -90,82 +77,71 @@ export default function LoginScreen() {
   };
 
   const handlePressIn = () => {
-    buttonScale.value = withSpring(0.95, springs.bouncy);
+    buttonScale.value = withSpring(0.97, springs.bouncy);
   };
 
   const handlePressOut = () => {
     buttonScale.value = withSpring(1, springs.bouncy);
   };
 
-  const isDark = theme === 'dark';
-
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      style={[styles.container, { backgroundColor: colors.background }]}
+      style={styles.container}
     >
-      <View style={styles.inner}>
+      <ScrollView 
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+      >
         {/* Logo / Brand */}
-        <View style={styles.brandSection}>
-          <Animated.View style={[styles.logoCircle, { backgroundColor: Colors.primary }, logoStyle]}>
-            <Text style={styles.logoText}>FE</Text>
-          </Animated.View>
-          <Animated.Text style={[styles.title, { color: colors.textPrimary }, titleStyle]}>
-            Foundever
+        <Animated.View style={[styles.brandSection, logoStyle]}>
+          <View style={styles.logoContainer}>
+            <View style={styles.logoCircle}>
+              <Text style={styles.logoText}>FE</Text>
+            </View>
+          </View>
+          <Animated.Text style={[styles.title, titleStyle]}>
+            Welcome back
           </Animated.Text>
-          <Animated.Text style={[styles.subtitle, { color: colors.textSecondary }, subtitleStyle]}>
-            Tenant Portal
+          <Animated.Text style={[styles.subtitle, titleStyle]}>
+            Sign in to your Foundever account
           </Animated.Text>
-        </View>
+        </Animated.View>
 
         {/* Login Card */}
-        <Animated.View
-          style={[
-            styles.card,
-            {
-              backgroundColor: isDark ? 'rgba(20, 26, 34, 0.55)' : 'rgba(255, 255, 255, 0.85)',
-              borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.04)',
-            },
-            isDark ? Shadows.lg : Shadows.glass,
-            cardStyle,
-          ]}
-        >
+        <Animated.View style={[styles.card, cardStyle]}>
           {error ? (
             <View style={styles.errorBanner}>
               <Text style={styles.errorText}>{error}</Text>
             </View>
           ) : null}
 
-          <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>Email</Text>
-          <TextInput
-            style={[styles.input, {
-              backgroundColor: colors.surfaceElevated,
-              color: colors.textPrimary,
-              borderColor: colors.border,
-            }]}
-            placeholder="you@company.com"
-            placeholderTextColor={colors.textTertiary}
-            value={email}
-            onChangeText={setEmail}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoCorrect={false}
-            autoFocus
-          />
+          <View style={styles.inputGroup}>
+            <Text style={styles.inputLabel}>Email address</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="you@company.com"
+              placeholderTextColor="rgba(26, 35, 50, 0.4)"
+              value={email}
+              onChangeText={setEmail}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoFocus
+            />
+          </View>
 
-          <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>Password</Text>
-          <TextInput
-            style={[styles.input, {
-              backgroundColor: colors.surfaceElevated,
-              color: colors.textPrimary,
-              borderColor: colors.border,
-            }]}
-            placeholder="••••••••"
-            placeholderTextColor={colors.textTertiary}
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-          />
+          <View style={styles.inputGroup}>
+            <Text style={styles.inputLabel}>Password</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="••••••••"
+              placeholderTextColor="rgba(26, 35, 50, 0.4)"
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry
+            />
+          </View>
 
           <Pressable
             onPress={handleLogin}
@@ -176,7 +152,7 @@ export default function LoginScreen() {
             <Animated.View
               style={[
                 styles.loginButton,
-                { backgroundColor: loading ? `${Colors.primary}80` : Colors.primary },
+                { backgroundColor: loading ? '#8AA5AC' : '#708F96' },
                 buttonStyle,
               ]}
             >
@@ -187,12 +163,20 @@ export default function LoginScreen() {
               )}
             </Animated.View>
           </Pressable>
+
+          <View style={styles.linksRow}>
+            <Pressable>
+              <Text style={styles.linkText}>Forgot password?</Text>
+            </Pressable>
+          </View>
         </Animated.View>
 
-        <Animated.Text style={[styles.footerText, { color: colors.textTertiary }, footerStyle]}>
-          Contact your property admin for access
-        </Animated.Text>
-      </View>
+        <Animated.View style={[styles.footer, footerStyle]}>
+          <Text style={styles.footerText}>
+            Contact your property admin for access
+          </Text>
+        </Animated.View>
+      </ScrollView>
     </KeyboardAvoidingView>
   );
 }
@@ -200,80 +184,119 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    backgroundColor: '#FAFBFC',
   },
-  inner: {
-    flex: 1,
+  scrollContent: {
+    flexGrow: 1,
     justifyContent: 'center',
-    paddingHorizontal: Spacing.lg,
+    paddingHorizontal: 24,
+    paddingVertical: 40,
   },
   brandSection: {
     alignItems: 'center',
-    marginBottom: Spacing['2xl'],
+    marginBottom: 32,
+  },
+  logoContainer: {
+    marginBottom: 24,
   },
   logoCircle: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
+    width: 64,
+    height: 64,
+    borderRadius: 16,
+    backgroundColor: '#708F96',
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: Spacing.md,
   },
   logoText: {
-    color: '#fff',
-    fontSize: 28,
+    color: '#FFFFFF',
+    fontSize: 24,
     fontWeight: '700',
     letterSpacing: -0.5,
   },
   title: {
-    ...Typography.displayMedium,
-    marginBottom: 4,
-  },
-  subtitle: {
-    ...Typography.bodyLarge,
-  },
-  card: {
-    borderRadius: Radius.xl,
-    borderWidth: 1,
-    padding: Spacing.lg,
-    marginBottom: Spacing.md,
-  },
-  errorBanner: {
-    backgroundColor: 'rgba(239, 68, 68, 0.1)',
-    borderRadius: Radius.md,
-    padding: Spacing.sm,
-    marginBottom: Spacing.md,
-  },
-  errorText: {
-    color: Colors.error,
-    ...Typography.bodySmall,
+    fontSize: 28,
+    fontWeight: '700',
+    color: '#1A2332',
+    marginBottom: 8,
     textAlign: 'center',
   },
+  subtitle: {
+    fontSize: 15,
+    color: 'rgba(26, 35, 50, 0.55)',
+    textAlign: 'center',
+  },
+  card: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 24,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  errorBanner: {
+    backgroundColor: 'rgba(239, 68, 68, 0.08)',
+    borderRadius: 8,
+    padding: 12,
+    marginBottom: 16,
+    borderLeftWidth: 3,
+    borderLeftColor: '#EF4444',
+  },
+  errorText: {
+    color: '#EF4444',
+    fontSize: 13,
+    textAlign: 'center',
+  },
+  inputGroup: {
+    marginBottom: 16,
+  },
   inputLabel: {
-    ...Typography.labelMedium,
+    fontSize: 13,
+    fontWeight: '500',
+    color: 'rgba(26, 35, 50, 0.75)',
     marginBottom: 6,
-    marginLeft: 4,
   },
   input: {
+    backgroundColor: '#F8FAFC',
     borderWidth: 1,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 14,
-    ...Typography.bodyMedium,
-    marginBottom: Spacing.md,
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 15,
+    color: '#1A2332',
   },
   loginButton: {
-    borderRadius: Radius.md,
-    paddingVertical: 16,
+    borderRadius: 10,
+    paddingVertical: 14,
     alignItems: 'center',
-    marginTop: Spacing.sm,
+    marginTop: 8,
   },
   loginButtonText: {
     color: '#FFFFFF',
-    ...Typography.titleMedium,
+    fontSize: 15,
     fontWeight: '600',
   },
+  linksRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    marginTop: 16,
+  },
+  linkText: {
+    color: '#708F96',
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  footer: {
+    marginTop: 24,
+    alignItems: 'center',
+  },
   footerText: {
-    ...Typography.bodySmall,
+    fontSize: 12,
+    color: 'rgba(26, 35, 50, 0.45)',
     textAlign: 'center',
   },
 });
