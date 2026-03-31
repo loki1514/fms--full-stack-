@@ -1,10 +1,12 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { View, ActivityIndicator, StyleSheet } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider } from '@/hooks/useAuth';
 import { ThemeProvider, useTheme } from '@/context/ThemeContext';
 import { useLoadFonts } from '@/hooks/useFonts';
 import { Colors } from '@/theme/colors';
+import { ToastProvider, ErrorBoundary } from '@/components/feedback';
 
 function AppContent() {
   const { colors } = useTheme();
@@ -18,7 +20,6 @@ function AppContent() {
         <Stack.Screen name="(auth)" />
         <Stack.Screen name="(tenant-tabs)" />
         <Stack.Screen name="request" />
-        <Stack.Screen name="room" />
       </Stack>
     </>
   );
@@ -36,15 +37,25 @@ export default function RootLayout() {
   const { isReady } = useLoadFonts();
 
   if (!isReady) {
-    return <LoadingScreen />;
+    return (
+      <SafeAreaProvider>
+        <LoadingScreen />
+      </SafeAreaProvider>
+    );
   }
 
   return (
-    <ThemeProvider>
-      <AuthProvider>
-        <AppContent />
-      </AuthProvider>
-    </ThemeProvider>
+    <SafeAreaProvider>
+      <ErrorBoundary>
+        <ThemeProvider>
+          <AuthProvider>
+            <ToastProvider>
+              <AppContent />
+            </ToastProvider>
+          </AuthProvider>
+        </ThemeProvider>
+      </ErrorBoundary>
+    </SafeAreaProvider>
   );
 }
 
