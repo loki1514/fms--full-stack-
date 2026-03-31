@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, { useSharedValue, useAnimatedStyle, withSpring, withTiming, withDelay } from 'react-native-reanimated';
@@ -182,12 +182,20 @@ export default function OverviewScreen() {
   const { user, membership } = useAuth();
   const { colors } = useTheme();
   const router = useRouter();
-  const { activeTickets, completedTickets } = useTickets();
-  const { upcomingBookings } = useRooms();
+  const { activeTickets, completedTickets, fetchTickets, loading: ticketsLoading } = useTickets();
+  const { upcomingBookings, fetchBookings, loading: roomsLoading } = useRooms();
+  
+  const [refreshing, setRefreshing] = React.useState(false);
 
   const propertyName = membership?.properties?.[0]?.name || 'Your Property';
   const greeting = getGreeting();
   const displayName = user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Tenant';
+
+  const onRefresh = React.useCallback(async () => {
+    setRefreshing(true);
+    await Promise.all([fetchTickets(), fetchBookings()]);
+    setRefreshing(false);
+  }, [fetchTickets, fetchBookings]);
 
   // Header animations
   const headerY = useSharedValue(-20);
@@ -238,7 +246,17 @@ export default function OverviewScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView 
+        contentContainerStyle={styles.scrollContent} 
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl 
+            refreshing={refreshing} 
+            onRefresh={onRefresh}
+            tintColor={Colors.primary}
+          />
+        }
+      >
         {/* Greeting Header */}
         <Animated.View style={[styles.header, headerStyle]}>
           <Animated.Text style={[styles.greeting, { color: colors.textSecondary }, greetingStyle]}>
