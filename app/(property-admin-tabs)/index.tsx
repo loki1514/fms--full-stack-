@@ -1,10 +1,10 @@
 /**
  * Property Admin Dashboard
- * Single property management, tenant management, maintenance oversight
+ * Multi-property management, tenant management, maintenance oversight
  */
 
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, RefreshControl } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable, RefreshControl, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, { useSharedValue, useAnimatedStyle, withSpring, withTiming, withDelay } from 'react-native-reanimated';
@@ -15,6 +15,12 @@ import { Colors } from '@/theme/colors';
 import { Spacing, Radius, Typography, Shadows } from '@/theme/theme';
 import { supabase } from '@/lib/supabase';
 import { springs } from '@/animations/reanimated-presets';
+
+interface Property {
+  id: string;
+  name: string;
+  address?: string;
+}
 
 interface PropertyStats {
   totalTenants: number;
@@ -81,10 +87,66 @@ function StatCard({
   );
 }
 
+// Quick Action Button
+function QuickAction({ 
+  icon, 
+  label, 
+  onPress, 
+  index 
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  onPress: () => void;
+  index: number;
+}) {
+  const { colors, theme } = useTheme();
+  const isDark = theme === 'dark';
+
+  const scale = useSharedValue(0.9);
+  const opacity = useSharedValue(0);
+
+  useEffect(() => {
+    const delay = 300 + index * 100;
+    scale.value = withDelay(delay, withSpring(1, springs.smooth));
+    opacity.value = withDelay(delay, withTiming(1, { duration: 400 }));
+  }, []);
+
+  const cardStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+    opacity: opacity.value,
+  }));
+
+  return (
+    <Pressable onPress={onPress}>
+      <Animated.View
+        style={[
+          styles.quickAction,
+          {
+            backgroundColor: isDark ? 'rgba(20, 26, 34, 0.55)' : 'rgba(255, 255, 255, 0.85)',
+            borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.04)',
+          },
+          isDark ? Shadows.sm : Shadows.glass,
+          cardStyle,
+        ]}
+      >
+        <Ionicons name={icon} size={22} color={Colors.primary} />
+        <Text style={[styles.quickActionText, { color: colors.textPrimary }]}>{label}</Text>
+        <Ionicons name="chevron-forward" size={18} color={colors.textTertiary} />
+      </Animated.View>
+    </Pressable>
+  );
+}
+
 export default function PropertyAdminDashboard() {
   const { user, membership } = useAuth();
-  const { colors } = useTheme();
+  const { colors, theme } = useTheme();
   const router = useRouter();
+  const isDark = theme === 'dark';
+  
+  // Multiple properties support
+  const [properties, setProperties] = useState<Property[]>([]);
+  const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>(null);
+  const [showPropertySelector, setShowPropertySelector] = useState(false);
   
   const [stats, setStats] = useState<PropertyStats>({
     totalTenants: 0,
@@ -95,43 +157,78 @@ export default function PropertyAdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  const property = membership?.properties?.[0];
-  const propertyName = property?.name || 'Property';
+  const selectedProperty = properties.find(p => p.id === selectedPropertyId);
 
-  const fetchStats = async () => {
-    if (!property?.id) return;
+  // Fetch all properties where user is property_admin
+  const fetchProperties = async () => {
+    if (!user?.id) return;
     
     try {
-      // Fetch tenants count
-      const { count: tenantsCount } = await supabase
+      const { data, error } = await supabase
         .from('property_memberships')
-        .select('*', { count: 'exact', head: true })
-        .eq('property_id', property.id)
+        .select(`
+          property_id,
+          properties:property_id(id, name, address)
+        `)
+        .eq('user_id', user.id)
+        .eq('role', 'property_admin')
         .eq('is_active', true);
 
-      // Fetch open tickets
-      const { count: ticketsCount } = await supabase
-        .from('tickets')
-        .select('*', { count: 'exact', head: true })
-        .eq('property_id', property.id)
-        .in('status', ['open', 'in_progress']);
+      if (error) throw error;
 
-      // Fetch today's visitors
+      const props = (data || []).map((item: any) => ({
+        id: item.properties.id,
+        name: item.properties.name,
+        address: item.properties.address,
+      }));
+
+      setProperties(props);
+      
+      // Select first property by default if none selected
+      if (props.length > 0 && !selectedPropertyId) {
+        setSelectedPropertyId(props[0].id);
+      }
+    } catch (err) {
+      console.error('Error fetching properties:', err);
+    }
+  };
+
+  const fetchStats = async () => {
+    if (!selectedPropertyId) return;
+    
+    setLoading(true);
+    try {
       const today = new Date().toISOString().split('T')[0];
-      const { count: visitorsCount } = await supabase
-        .from('visitors')
-        .select('*', { count: 'exact', head: true })
-        .eq('property_id', property.id)
-        .eq('visit_date', today)
-        .eq('status', 'expected');
-
-      // Fetch today's bookings
-      const { count: bookingsCount } = await supabase
-        .from('meeting_room_bookings')
-        .select('*', { count: 'exact', head: true })
-        .eq('property_id', property.id)
-        .eq('booking_date', today)
-        .neq('status', 'cancelled');
+      
+      const [
+        { count: tenantsCount },
+        { count: ticketsCount },
+        { count: visitorsCount },
+        { count: bookingsCount },
+      ] = await Promise.all([
+        supabase
+          .from('property_memberships')
+          .select('*', { count: 'exact', head: true })
+          .eq('property_id', selectedPropertyId)
+          .eq('is_active', true),
+        supabase
+          .from('tickets')
+          .select('*', { count: 'exact', head: true })
+          .eq('property_id', selectedPropertyId)
+          .in('status', ['open', 'in_progress']),
+        supabase
+          .from('visitors')
+          .select('*', { count: 'exact', head: true })
+          .eq('property_id', selectedPropertyId)
+          .eq('visit_date', today)
+          .eq('status', 'expected'),
+        supabase
+          .from('meeting_room_bookings')
+          .select('*', { count: 'exact', head: true })
+          .eq('property_id', selectedPropertyId)
+          .eq('booking_date', today)
+          .neq('status', 'cancelled'),
+      ]);
 
       setStats({
         totalTenants: tenantsCount || 0,
@@ -147,12 +244,16 @@ export default function PropertyAdminDashboard() {
   };
 
   useEffect(() => {
+    fetchProperties();
+  }, [user?.id]);
+
+  useEffect(() => {
     fetchStats();
-  }, [property?.id]);
+  }, [selectedPropertyId]);
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await fetchStats();
+    await Promise.all([fetchProperties(), fetchStats()]);
     setRefreshing(false);
   };
 
@@ -170,6 +271,19 @@ export default function PropertyAdminDashboard() {
     transform: [{ translateY: headerY.value }],
   }));
 
+  if (properties.length === 0) {
+    return (
+      <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+        <View style={styles.emptyState}>
+          <Ionicons name="business-outline" size={48} color={colors.textTertiary} />
+          <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
+            No properties assigned
+          </Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
       <ScrollView 
@@ -179,123 +293,131 @@ export default function PropertyAdminDashboard() {
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.primary} />
         }
       >
-        {/* Header */}
+        {/* Header with Property Selector */}
         <Animated.View style={[styles.header, headerStyle]}>
-          <Text style={[styles.greeting, { color: colors.textSecondary }]}>Property Admin</Text>
-          <Text style={[styles.propertyName, { color: colors.textPrimary }]}>{propertyName}</Text>
+          <Text style={[styles.title, { color: colors.textPrimary }]}>Property Admin</Text>
+          
+          {/* Property Selector */}
+          <TouchableOpacity
+            style={[styles.propertySelector, { backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.03)' }]}
+            onPress={() => setShowPropertySelector(!showPropertySelector)}
+          >
+            <Ionicons name="business-outline" size={18} color={Colors.primary} />
+            <Text style={[styles.propertySelectorText, { color: colors.textPrimary }]} numberOfLines={1}>
+              {selectedProperty?.name || 'Select Property'}
+            </Text>
+            <Ionicons 
+              name={showPropertySelector ? "chevron-up" : "chevron-down"} 
+              size={18} 
+              color={colors.textTertiary} 
+            />
+          </TouchableOpacity>
+          
+          {/* Property Dropdown */}
+          {showPropertySelector && properties.length > 1 && (
+            <View style={[styles.propertyDropdown, { 
+              backgroundColor: isDark ? 'rgba(30, 36, 44, 0.95)' : 'rgba(255,255,255,0.95)',
+              borderColor: colors.border,
+            }]}>
+              {properties.map((prop) => (
+                <TouchableOpacity
+                  key={prop.id}
+                  style={[
+                    styles.propertyOption,
+                    selectedPropertyId === prop.id && { backgroundColor: `${Colors.primary}15` }
+                  ]}
+                  onPress={() => {
+                    setSelectedPropertyId(prop.id);
+                    setShowPropertySelector(false);
+                  }}
+                >
+                  <Ionicons 
+                    name={selectedPropertyId === prop.id ? "radio-button-on" : "radio-button-off"} 
+                    size={20} 
+                    color={selectedPropertyId === prop.id ? Colors.primary : colors.textTertiary} 
+                  />
+                  <View style={styles.propertyOptionInfo}>
+                    <Text style={[styles.propertyOptionName, { color: colors.textPrimary }]}>
+                      {prop.name}
+                    </Text>
+                    {prop.address && (
+                      <Text style={[styles.propertyOptionAddress, { color: colors.textSecondary }]} numberOfLines={1}>
+                        {prop.address}
+                      </Text>
+                    )}
+                  </View>
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
         </Animated.View>
 
         {/* Stats Grid */}
-        <View style={styles.statsGrid}>
-          <View style={styles.statsRow}>
-            <StatCard
-              icon="people-outline"
-              label="Tenants"
-              value={stats.totalTenants}
-              color={Colors.info}
-              bgColor={`${Colors.info}15`}
-              index={0}
-              onPress={() => router.push('/property-admin/tenants')}
-            />
-            <StatCard
-              icon="ticket-outline"
-              label="Open Tickets"
-              value={stats.openTickets}
-              color={Colors.warning}
-              bgColor={`${Colors.warning}15`}
-              index={1}
-              onPress={() => router.push('/property-admin/tickets')}
-            />
-          </View>
-          <View style={styles.statsRow}>
-            <StatCard
-              icon="walk-outline"
-              label="Visitors Today"
-              value={stats.pendingVisitors}
-              color={Colors.success}
-              bgColor={`${Colors.success}15`}
-              index={2}
-              onPress={() => router.push('/property-admin/visitors')}
-            />
-            <StatCard
-              icon="calendar-outline"
-              label="Bookings Today"
-              value={stats.roomBookings}
-              color={Colors.primary}
-              bgColor={`${Colors.primary}15`}
-              index={3}
-              onPress={() => router.push('/property-admin/bookings')}
-            />
-          </View>
+        <View style={styles.statsRow}>
+          <StatCard
+            icon="people-outline"
+            label="Tenants"
+            value={stats.totalTenants}
+            color={Colors.info}
+            bgColor="rgba(59, 130, 246, 0.12)"
+            index={0}
+          />
+          <StatCard
+            icon="warning-outline"
+            label="Open Tickets"
+            value={stats.openTickets}
+            color={Colors.warning}
+            bgColor="rgba(245, 158, 11, 0.12)"
+            index={1}
+          />
+        </View>
+        
+        <View style={styles.statsRow}>
+          <StatCard
+            icon="walk-outline"
+            label="Today's Visitors"
+            value={stats.pendingVisitors}
+            color={Colors.success}
+            bgColor="rgba(16, 185, 129, 0.12)"
+            index={2}
+          />
+          <StatCard
+            icon="calendar-outline"
+            label="Today's Bookings"
+            value={stats.roomBookings}
+            color={Colors.primary}
+            bgColor="rgba(112, 143, 150, 0.12)"
+            index={3}
+          />
         </View>
 
-        {/* Management Section */}
-        <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Quick Actions</Text>
-          
-          <Pressable
-            style={[styles.actionCard, { backgroundColor: colors.card }]}
-            onPress={() => router.push('/property-admin/tenants/new')}
-          >
-            <View style={[styles.actionIcon, { backgroundColor: `${Colors.success}15` }]}>
-              <Ionicons name="person-add-outline" size={24} color={Colors.success} />
-            </View>
-            <View style={styles.actionText}>
-              <Text style={[styles.actionTitle, { color: colors.textPrimary }]}]Add Tenant</Text>
-              <Text style={[styles.actionDesc, { color: colors.textSecondary }]}]
-                Invite new tenant to the property
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
-          </Pressable>
-
-          <Pressable
-            style={[styles.actionCard, { backgroundColor: colors.card, marginTop: Spacing.md }]}
-            onPress={() => router.push('/property-admin/maintenance')}
-          >
-            <View style={[styles.actionIcon, { backgroundColor: `${Colors.warning}15` }]}>
-              <Ionicons name="construct-outline" size={24} color={Colors.warning} />
-            </View>
-            <View style={styles.actionText}>
-              <Text style={[styles.actionTitle, { color: colors.textPrimary }]}]Maintenance</Text>
-              <Text style={[styles.actionDesc, { color: colors.textSecondary }]}]
-                Schedule and track maintenance tasks
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
-          </Pressable>
-
-          <Pressable
-            style={[styles.actionCard, { backgroundColor: colors.card, marginTop: Spacing.md }]}
-            onPress={() => router.push('/property-admin/announcements')}
-          >
-            <View style={[styles.actionIcon, { backgroundColor: `${Colors.info}15` }]}>
-              <Ionicons name="megaphone-outline" size={24} color={Colors.info} />
-            </View>
-            <View style={styles.actionText}>
-              <Text style={[styles.actionTitle, { color: colors.textPrimary }]}]Announcements</Text>
-              <Text style={[styles.actionDesc, { color: colors.textSecondary }]}]
-                Send notifications to all tenants
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
-          </Pressable>
-        </View>
-
-        {/* Recent Tickets Preview */}
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}]Recent Tickets</Text>
-            <Pressable onPress={() => router.push('/property-admin/tickets')}>
-              <Text style={[styles.seeAll, { color: Colors.primary }]}]See All</Text>
-            </Pressable>
-          </View>
-          <View style={[styles.previewCard, { backgroundColor: colors.card }]}>
-            <Text style={[styles.emptyText, { color: colors.textSecondary }]}]
-              Recent tickets will appear here
-            </Text>
-          </View>
-        </View>
+        {/* Quick Actions */}
+        <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Quick Actions</Text>
+        
+        <QuickAction
+          icon="people-outline"
+          label="Manage Tenants"
+          onPress={() => {}}
+          index={0}
+        />
+        <QuickAction
+          icon="construct-outline"
+          label="Maintenance Requests"
+          onPress={() => router.push('/(tenant-tabs)/requests')}
+          index={1}
+        />
+        <QuickAction
+          icon="megaphone-outline"
+          label="Announcements"
+          onPress={() => {}}
+          index={2}
+        />
+        <QuickAction
+          icon="clipboard-outline"
+          label="Visitor Approvals"
+          onPress={() => {}}
+          index={3}
+        />
       </ScrollView>
     </SafeAreaView>
   );
@@ -303,11 +425,32 @@ export default function PropertyAdminDashboard() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  scrollContent: { padding: Spacing.lg },
+  scrollContent: { padding: Spacing.lg, paddingBottom: Spacing['3xl'] },
   header: { marginBottom: Spacing.lg },
-  greeting: { ...Typography.bodyLarge, marginBottom: 4 },
-  propertyName: { ...Typography.displayMedium },
-  statsGrid: { marginBottom: Spacing.lg },
+  title: { ...Typography.displayMedium, marginBottom: Spacing.md },
+  propertySelector: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: Spacing.md,
+    borderRadius: Radius.md,
+    gap: Spacing.sm,
+  },
+  propertySelectorText: { flex: 1, ...Typography.bodyMedium },
+  propertyDropdown: {
+    marginTop: Spacing.sm,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  propertyOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: Spacing.md,
+    gap: Spacing.sm,
+  },
+  propertyOptionInfo: { flex: 1 },
+  propertyOptionName: { ...Typography.bodyMedium, fontWeight: '600' },
+  propertyOptionAddress: { ...Typography.bodySmall },
   statsRow: { flexDirection: 'row', gap: Spacing.md, marginBottom: Spacing.md },
   statCard: {
     flex: 1,
@@ -319,43 +462,29 @@ const styles = StyleSheet.create({
   statIcon: {
     width: 48,
     height: 48,
-    borderRadius: 12,
+    borderRadius: Radius.md,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: Spacing.sm,
   },
-  statValue: { ...Typography.displaySmall, fontWeight: '700', marginBottom: 4 },
-  statLabel: { ...Typography.labelMedium },
-  section: { marginBottom: Spacing.lg },
-  sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: Spacing.md,
-  },
-  sectionTitle: { ...Typography.titleLarge },
-  seeAll: { ...Typography.bodyMedium, fontWeight: '500' },
-  actionCard: {
+  statValue: { ...Typography.metric, marginBottom: 2 },
+  statLabel: { ...Typography.labelSmall },
+  sectionTitle: { ...Typography.headlineMedium, marginTop: Spacing.lg, marginBottom: Spacing.md },
+  quickAction: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: Radius.lg,
     padding: Spacing.md,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    marginBottom: Spacing.sm,
+    gap: Spacing.md,
   },
-  actionIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 12,
+  quickActionText: { flex: 1, ...Typography.bodyMedium },
+  emptyState: {
+    flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: Spacing.md,
+    padding: Spacing.xl,
   },
-  actionText: { flex: 1 },
-  actionTitle: { ...Typography.bodyLarge, fontWeight: '600', marginBottom: 2 },
-  actionDesc: { ...Typography.bodySmall },
-  previewCard: {
-    borderRadius: Radius.lg,
-    padding: Spacing.lg,
-    alignItems: 'center',
-  },
-  emptyText: { ...Typography.bodyMedium, fontStyle: 'italic' },
+  emptyText: { ...Typography.bodyLarge, marginTop: Spacing.md },
 });
