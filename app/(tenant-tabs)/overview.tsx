@@ -182,7 +182,14 @@ export default function OverviewScreen() {
   const { user, membership } = useAuth();
   const { colors } = useTheme();
   const router = useRouter();
-  const { activeTickets, completedTickets, fetchTickets, loading: ticketsLoading } = useTickets();
+  const { 
+    activeTickets, 
+    completedTickets, 
+    pendingValidationTickets,
+    resolvedAndClosedTickets,
+    fetchTickets, 
+    loading: ticketsLoading 
+  } = useTickets();
   const { upcomingBookings, fetchBookings, loading: roomsLoading } = useRooms();
   
   const [refreshing, setRefreshing] = React.useState(false);
@@ -282,22 +289,31 @@ export default function OverviewScreen() {
             index={0}
           />
           <AnimatedStatCard
-            icon="checkmark-circle-outline"
-            label="Completed"
-            value={completedTickets.length}
-            color={Colors.success}
-            bgColor="rgba(16, 185, 129, 0.12)"
+            icon="time-outline"
+            label="Pending Validation"
+            value={pendingValidationTickets.length}
+            color={Colors.primary}
+            bgColor="rgba(112, 143, 150, 0.12)"
             index={1}
           />
           <AnimatedStatCard
-            icon="calendar-outline"
-            label="Bookings"
-            value={upcomingBookings.length}
-            color={Colors.info}
-            bgColor="rgba(59, 130, 246, 0.12)"
+            icon="checkmark-done-outline"
+            label="Resolved & Closed"
+            value={resolvedAndClosedTickets.length}
+            color={Colors.success}
+            bgColor="rgba(16, 185, 129, 0.12)"
             index={2}
           />
         </View>
+        
+        {/* KPI Footer - Confirmed vs Awaiting */}
+        {resolvedAndClosedTickets.length > 0 && (
+          <View style={[styles.kpiFooter, { backgroundColor: colors.card }]}>
+            <Text style={[styles.kpiFooterText, { color: colors.textSecondary }]}>
+              Resolved & Closed: {completedTickets.length} confirmed • {pendingValidationTickets.length} awaiting sign-off
+            </Text>
+          </View>
+        )}
 
         {/* Quick Actions */}
         <Animated.Text style={[styles.sectionTitle, { color: colors.textPrimary }, sectionStyle]}>
@@ -360,6 +376,14 @@ const styles = StyleSheet.create({
   },
   statValue: { ...Typography.metric, marginBottom: 2 },
   statLabel: { ...Typography.labelSmall },
+  kpiFooter: { 
+    paddingHorizontal: Spacing.md, 
+    paddingVertical: Spacing.sm, 
+    borderRadius: Radius.md, 
+    marginBottom: Spacing.lg,
+    alignItems: 'center',
+  },
+  kpiFooterText: { ...Typography.bodySmall },
   sectionTitle: { ...Typography.headlineMedium, marginBottom: Spacing.md },
   quickAction: {
     flexDirection: 'row',

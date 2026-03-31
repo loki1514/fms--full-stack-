@@ -70,6 +70,14 @@ export function useTickets() {
   const completedTickets = tickets.filter(t =>
     ['completed', 'resolved'].includes(t.status)
   );
+  // KPI: Pending validation (staff-closed, awaiting tenant sign-off)
+  const pendingValidationTickets = tickets.filter(t =>
+    t.status === 'pending_validation'
+  );
+  // KPI: Resolved & Closed (includes completed, resolved, AND pending_validation)
+  const resolvedAndClosedTickets = tickets.filter(t =>
+    ['completed', 'resolved', 'pending_validation'].includes(t.status)
+  );
 
   const submitTicket = async (data: {
     title: string;
@@ -119,7 +127,7 @@ export function useTickets() {
   };
 
   return {
-    tickets, activeTickets, completedTickets,
+    tickets, activeTickets, completedTickets, pendingValidationTickets, resolvedAndClosedTickets,
     loading, error, fetchTickets, submitTicket, rateTicket,
   };
 }
