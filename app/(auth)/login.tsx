@@ -166,7 +166,7 @@ export default function LoginScreen() {
           </Pressable>
 
           <View style={styles.linksRow}>
-            <Pressable>
+            <Pressable onPress={() => router.push('/forgot-password')}>
               <Text style={styles.linkText}>Forgot password?</Text>
             </Pressable>
           </View>
