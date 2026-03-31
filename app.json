@@ -5,7 +5,7 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./public/autopilot-logo-new.png",
-    "scheme": "foundever",
+    "scheme": "autopilot",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "splash": {
@@ -15,14 +15,32 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.foundever.mobile"
+      "bundleIdentifier": "com.foundever.mobile",
+      "associatedDomains": ["applinks:foundever.io"]
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./public/autopilot-logo-new.png",
         "backgroundColor": "#0B1214"
       },
-      "package": "com.foundever.mobile"
+      "package": "com.foundever.mobile",
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "foundever.io",
+              "pathPrefix": "/"
+            },
+            {
+              "scheme": "autopilot"
+            }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ]
     },
     "web": {
       "bundler": "metro",

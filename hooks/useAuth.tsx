@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState, useCallback, use
 import { supabase } from '@/lib/supabase';
 import { User, Session } from '@supabase/supabase-js';
 import { UserMembership } from '@/types';
+import * as Notifications from 'expo-notifications';
 
 interface AuthContextType {
   user: User | null;
@@ -122,6 +123,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     return () => subscription.unsubscribe();
   }, [fetchMembership]);
+
+  // Supabase Realtime for notifications
+  useEffect(() => {
+    if (!user?.id) return;
+
+    const notificationChannel = supabase
+      .channel(`notifications:${user.id}`)
+      .on('postgres_changes', {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'notifications',
+        filter: `user_id=eq.${user.id}`,
+      }, (payload) => {
+        const notification = payload.new as any;
+        
+        // Show local notification
+        Notifications.scheduleNotificationAsync({
+          content: {
+            title: notification.title,
+            body: notification.body,
+            data: { notificationId: notification.id, ...notification.data },
+          },
+          trigger: null,
+        });
+      })
+      .subscribe();
+
+    return () => {
+      notificationChannel.unsubscribe();
+    };
+  }, [user?.id]);
 
   const signIn = useCallback(async (email: string, password: string) => {
     const { error } = await supabase.auth.signInWithPassword({ email, password });
