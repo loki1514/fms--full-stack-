@@ -23,6 +23,11 @@ function AppContent() {
         <Stack.Screen name="landing" />
         <Stack.Screen name="(auth)" />
         <Stack.Screen name="(tenant-tabs)" />
+        <Stack.Screen name="(org-admin-tabs)" />
+        <Stack.Screen name="(property-admin-tabs)" />
+        <Stack.Screen name="(mst-tabs)" />
+        <Stack.Screen name="(vendor-tabs)" />
+        
         <Stack.Screen name="request" />
       </Stack>
     </>
