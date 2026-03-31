@@ -1,17 +1,19 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  RefreshControl, Image, Alert, ActivityIndicator,
+  RefreshControl, Alert, ActivityIndicator,
   TextInput, KeyboardAvoidingView, Platform, Keyboard,
+  Modal, FlatList,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useTheme } from '@/context/ThemeContext';
 import { Colors } from '@/theme/colors';
-import { Spacing, Radius, Typography, Shadows } from '@/theme/theme';
+import { Spacing, Radius, Typography } from '@/theme/theme';
 import { supabase } from '@/lib/supabase';
 import { useToast } from '@/components/feedback';
+import { useAuth } from '@/hooks/useAuth';
 import { TicketRow } from '@/hooks/useTickets';
 
 const STATUS_COLORS: Record<string, string> = {
@@ -21,6 +23,7 @@ const STATUS_COLORS: Record<string, string> = {
   completed: Colors.success,
   resolved: Colors.success,
   cancelled: Colors.error,
+  pending_validation: Colors.primary,
 };
 
 const PRIORITY_COLORS: Record<string, string> = {
@@ -38,28 +41,74 @@ interface Comment {
   user_id: string;
 }
 
+interface PropertyUser {
+  id: string;
+  full_name: string;
+  email: string;
+  role: string;
+}
+
+// Timer hook
+function useTicketTimer(createdAt: string | null, status: string) {
+  const [elapsed, setElapsed] = useState('00:00:00');
+  
+  useEffect(() => {
+    if (!createdAt) return;
+    
+    const startTime = new Date(createdAt).getTime();
+    const isActive = !['completed', 'resolved', 'cancelled'].includes(status);
+    
+    const formatTime = (ms: number) => {
+      const seconds = Math.floor((ms / 1000) % 60);
+      const minutes = Math.floor((ms / (1000 * 60)) % 60);
+      const hours = Math.floor(ms / (1000 * 60 * 60));
+      return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+    };
+    
+    if (!isActive) {
+      setElapsed(formatTime(Date.now() - startTime));
+      return;
+    }
+    
+    const interval = setInterval(() => {
+      const now = Date.now();
+      const elapsed = now - startTime;
+      setElapsed(formatTime(elapsed));
+    }, 1000);
+    
+    return () => clearInterval(interval);
+  }, [createdAt, status]);
+  
+  return elapsed;
+}
+
 export default function TicketDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors, theme } = useTheme();
   const router = useRouter();
   const { showSuccess, showError } = useToast();
+  const { user: currentUser, membership } = useAuth();
   const isDark = theme === 'dark';
   const scrollViewRef = useRef<ScrollView>(null);
 
   const [ticket, setTicket] = useState<TicketRow | null>(null);
   const [comments, setComments] = useState<Comment[]>([]);
   const [loading, setLoading] = useState(true);
-  const [ratingSubmitting, setRatingSubmitting] = useState(false);
   
-  // Comment input state
   const [commentText, setCommentText] = useState('');
   const [submittingComment, setSubmittingComment] = useState(false);
   
-  // Edit mode state
   const [isEditing, setIsEditing] = useState(false);
   const [editTitle, setEditTitle] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
+
+  const [showReassignModal, setShowReassignModal] = useState(false);
+  const [propertyUsers, setPropertyUsers] = useState<PropertyUser[]>([]);
+  const [reassigning, setReassigning] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const elapsedTime = useTicketTimer(ticket?.created_at || null, ticket?.status || '');
 
   const fetchTicket = useCallback(async () => {
     if (!id) return;
@@ -74,7 +123,6 @@ export default function TicketDetailScreen() {
       if (error) throw error;
       setTicket(data);
 
-      // Fetch comments (non-internal only)
       const { data: commentData } = await supabase
         .from('ticket_comments')
         .select('*')
@@ -90,61 +138,64 @@ export default function TicketDetailScreen() {
     }
   }, [id]);
 
+  const fetchPropertyUsers = async () => {
+    if (!ticket?.property_id) return;
+    
+    try {
+      const { data, error } = await supabase
+        .from('property_memberships')
+        .select(`
+          user_id,
+          role,
+          users:user_id(id, email, user_metadata)
+        `)
+        .eq('property_id', ticket.property_id)
+        .eq('is_active', true);
+
+      if (error) throw error;
+
+      const users = (data || []).map((item: any) => ({
+        id: item.user_id,
+        full_name: item.users?.user_metadata?.full_name || item.users?.email?.split('@')[0] || 'Unknown',
+        email: item.users?.email || '',
+        role: item.role,
+      })).filter((u: PropertyUser) => u.id !== ticket.assigned_to);
+
+      setPropertyUsers(users);
+    } catch (err) {
+      console.error('Error fetching property users:', err);
+    }
+  };
+
   useEffect(() => {
     fetchTicket();
   }, [fetchTicket]);
 
-  const handleRate = async (rating: number) => {
+  const handleReassign = async (userId: string, userName: string) => {
     if (!ticket) return;
-    setRatingSubmitting(true);
+    setReassigning(true);
+    
     try {
       const { error } = await supabase
         .from('tickets')
-        .update({ rating })
+        .update({
+          assigned_to: userId,
+          assigned_to_name: userName,
+          status: 'assigned',
+          updated_at: new Date().toISOString(),
+        })
         .eq('id', ticket.id);
 
       if (error) throw error;
-      setTicket({ ...ticket, rating });
-      showSuccess('Thank you!', 'Your rating has been submitted');
+      
+      showSuccess('Reassigned', `Ticket assigned to ${userName}`);
+      setShowReassignModal(false);
+      await fetchTicket();
     } catch (err: any) {
       showError('Error', err.message);
     } finally {
-      setRatingSubmitting(false);
+      setReassigning(false);
     }
-  };
-
-  const handleCancelTicket = () => {
-    if (!ticket) return;
-    
-    Alert.alert(
-      'Cancel Request',
-      'Are you sure you want to cancel this request? This action cannot be undone.',
-      [
-        { text: 'Keep', style: 'cancel' },
-        { 
-          text: 'Cancel Request', 
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              const { error } = await supabase
-                .from('tickets')
-                .update({ 
-                  status: 'cancelled',
-                  cancelled_at: new Date().toISOString(),
-                })
-                .eq('id', ticket.id);
-
-              if (error) throw error;
-              
-              showSuccess('Request cancelled', 'Your request has been cancelled');
-              await fetchTicket();
-            } catch (err: any) {
-              showError('Error', err.message);
-            }
-          }
-        },
-      ]
-    );
   };
 
   const handleSaveEdit = async () => {
@@ -174,39 +225,66 @@ export default function TicketDetailScreen() {
   };
 
   const handleAddComment = async () => {
+    if (!ticket || !commentText.trim()) return;
     
     setSubmittingComment(true);
     try {
-      const { data: userData } = await supabase.auth.getUser();
-      if (!userData.user) throw new Error('Not authenticated');
-
       const { error } = await supabase
         .from('ticket_comments')
         .insert({
           ticket_id: ticket.id,
           comment: commentText.trim(),
-          user_id: userData.user.id,
           is_internal: false,
+          user_id: currentUser?.id,
         });
 
       if (error) throw error;
       
       setCommentText('');
       Keyboard.dismiss();
-      showSuccess('Comment added', 'Your update has been posted');
       
-      // Refresh comments
-      await fetchTicket();
-      
-      // Scroll to bottom
       setTimeout(() => {
         scrollViewRef.current?.scrollToEnd({ animated: true });
       }, 100);
+      
+      await fetchTicket();
     } catch (err: any) {
       showError('Error', err.message);
     } finally {
       setSubmittingComment(false);
     }
+  };
+
+  const handleCancelTicket = () => {
+    if (!ticket) return;
+    Alert.alert(
+      'Cancel Request',
+      'Are you sure you want to cancel this request?',
+      [
+        { text: 'Keep', style: 'cancel' },
+        {
+          text: 'Cancel Request',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              const { error } = await supabase
+                .from('tickets')
+                .update({ 
+                  status: 'cancelled',
+                  cancelled_at: new Date().toISOString(),
+                })
+                .eq('id', ticket.id);
+
+              if (error) throw error;
+              showSuccess('Cancelled', 'Your request has been cancelled');
+              await fetchTicket();
+            } catch (err: any) {
+              showError('Error', err.message);
+            }
+          },
+        },
+      ]
+    );
   };
 
   if (loading) {
@@ -229,510 +307,260 @@ export default function TicketDetailScreen() {
     );
   }
 
-  const statusColor = STATUS_COLORS[ticket.status] || Colors.info;
-  const priorityColor = PRIORITY_COLORS[ticket.priority] || Colors.warning;
   const isCompleted = ['completed', 'resolved'].includes(ticket.status);
+  const canEdit = ['open', 'in_progress', 'on_hold'].includes(ticket.status) && !ticket.assigned_to;
+  const canCancel = ['open', 'in_progress', 'on_hold'].includes(ticket.status);
+  const canReassign = !['completed', 'resolved', 'cancelled'].includes(ticket.status);
+  const userRole = membership?.org_role || membership?.properties?.[0]?.role;
+  const isStaff = ['mst', 'staff', 'property_admin', 'org_admin'].includes(userRole || '');
 
-  // SLA progress
-  let slaProgress = 0;
-  if (ticket.sla_deadline && !isCompleted) {
-    const now = Date.now();
-    const created = new Date(ticket.created_at).getTime();
-    const deadline = new Date(ticket.sla_deadline).getTime();
-    slaProgress = Math.min(1, Math.max(0, (now - created) / (deadline - created)));
-  }
+  const filteredUsers = propertyUsers.filter(u => 
+    u.full_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    u.email.toLowerCase().includes(searchQuery.toLowerCase())
+  );
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-          <Ionicons name="arrow-back" size={24} color={colors.textPrimary} />
-        </TouchableOpacity>
-        <Text style={[styles.headerTitle, { color: colors.textPrimary }]} numberOfLines={1}>
-          {ticket.ticket_number ? `#${ticket.ticket_number}` : 'Ticket Detail'}
-        </Text>
-        <View style={{ width: 40 }} />
-      </View>
-
-      <KeyboardAvoidingView 
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={{ flex: 1 }}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
-      >
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
         <ScrollView
           ref={scrollViewRef}
           contentContainerStyle={styles.content}
-          refreshControl={<RefreshControl refreshing={loading} onRefresh={fetchTicket} />}
+          showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={loading} onRefresh={fetchTicket} tintColor={Colors.primary} />}
         >
-        {/* Status + Priority Row */}
-        <View style={styles.badgeRow}>
-          <View style={[styles.statusBadge, { backgroundColor: `${statusColor}20` }]}>
-            <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
-            <Text style={[styles.statusText, { color: statusColor }]}>
-              {ticket.status.replace('_', ' ')}
+          {/* Header */}
+          <View style={styles.header}>
+            <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
+              <Ionicons name="arrow-back" size={24} color={colors.textPrimary} />
+            </TouchableOpacity>
+            <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>
+              #{ticket.ticket_number || ticket.id.slice(0, 8)}
             </Text>
+            <View style={{ width: 40 }} />
           </View>
-          <View style={[styles.priorityBadge, { borderColor: priorityColor }]}>
-            <Text style={[styles.priorityText, { color: priorityColor }]}>
-              {ticket.priority}
-            </Text>
-          </View>
-        </View>
 
-        {/* Title + Description (View/Edit Mode) */}
-        {isEditing ? (
-          <View style={styles.editContainer}>
-            <Text style={[styles.editLabel, { color: colors.textTertiary }]}>Title</Text>
+          {/* Status & Priority */}
+          <View style={styles.badgeRow}>
+            <View style={[styles.statusBadge, { backgroundColor: `${STATUS_COLORS[ticket.status]}20` }]}>
+              <View style={[styles.statusDot, { backgroundColor: STATUS_COLORS[ticket.status] }]} />
+              <Text style={[styles.statusText, { color: STATUS_COLORS[ticket.status] }]}>
+                {ticket.status.replace('_', ' ')}
+              </Text>
+            </View>
+            <View style={[styles.priorityBadge, { borderColor: PRIORITY_COLORS[ticket.priority] }]}>
+              <Text style={[styles.priorityText, { color: PRIORITY_COLORS[ticket.priority] }]}>
+                {ticket.priority}
+              </Text>
+            </View>
+          </View>
+
+          {/* Timer */}
+          <View style={[styles.timerCard, { backgroundColor: isDark ? 'rgba(20, 26, 34, 0.55)' : colors.card }]}>
+            <Ionicons name="time-outline" size={20} color={Colors.primary} />
+            <Text style={[styles.timerLabel, { color: colors.textSecondary }]}>Elapsed</Text>
+            <Text style={[styles.timerValue, { color: colors.textPrimary }]}>{elapsedTime}</Text>
+          </View>
+
+          {/* Title & Description */}
+          {isEditing ? (
+            <View style={styles.editContainer}>
+              <Text style={[styles.editLabel, { color: colors.textTertiary }]}>Title</Text>
+              <TextInput
+                style={[styles.editInput, { color: colors.textPrimary, borderColor: colors.border, backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.03)' }]}
+                value={editTitle}
+                onChangeText={setEditTitle}
+                maxLength={100}
+              />
+              <Text style={[styles.editLabel, { color: colors.textTertiary, marginTop: Spacing.sm }]}>Description</Text>
+              <TextInput
+                style={[styles.editInput, styles.editTextArea, { color: colors.textPrimary, borderColor: colors.border, backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.03)' }]}
+                value={editDescription}
+                onChangeText={setEditDescription}
+                multiline
+                maxLength={500}
+              />
+              <View style={styles.editButtons}>
+                <TouchableOpacity
+                  style={[styles.editButton, { borderColor: colors.border }]}
+                  onPress={() => { setIsEditing(false); setEditTitle(ticket.title); setEditDescription(ticket.description || ''); }}
+                >
+                  <Text style={{ color: colors.textSecondary }}>Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.editButton, { backgroundColor: Colors.primary }]}
+                  onPress={handleSaveEdit}
+                  disabled={savingEdit}
+                >
+                  {savingEdit ? <ActivityIndicator size="small" color="#FFF" /> : <Text style={{ color: '#FFF' }}>Save</Text>}
+                </TouchableOpacity>
+              </View>
+            </View>
+          ) : (
+            <>
+              <View style={styles.titleRow}>
+                <Text style={[styles.ticketTitle, { color: colors.textPrimary, flex: 1 }]}>{ticket.title}</Text>
+                {canEdit && (
+                  <TouchableOpacity
+                    style={styles.editIconButton}
+                    onPress={() => { setEditTitle(ticket.title); setEditDescription(ticket.description || ''); setIsEditing(true); }}
+                  >
+                    <Ionicons name="pencil" size={20} color={Colors.primary} />
+                  </TouchableOpacity>
+                )}
+              </View>
+              {ticket.description && <Text style={[styles.ticketDesc, { color: colors.textSecondary }]}>{ticket.description}</Text>}
+            </>
+          )}
+
+          {/* Reassign Button (Staff only) */}
+          {isStaff && canReassign && (
+            <TouchableOpacity
+              style={[styles.reassignButton, { backgroundColor: Colors.primary }]}
+              onPress={() => { fetchPropertyUsers(); setShowReassignModal(true); }}
+            >
+              <Ionicons name="people-outline" size={18} color="#FFF" />
+              <Text style={styles.reassignText}>Reassign Ticket</Text>
+            </TouchableOpacity>
+          )}
+
+          {/* Cancel Button */}
+          {canCancel && (
+            <TouchableOpacity style={[styles.cancelButton, { borderColor: Colors.error }]} onPress={handleCancelTicket}>
+              <Ionicons name="close-circle-outline" size={18} color={Colors.error} />
+              <Text style={[styles.cancelText, { color: Colors.error }]}>Cancel Request</Text>
+            </TouchableOpacity>
+          )}
+
+          {/* Comments Section */}
+          <View style={styles.commentsSection}>
+            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Updates ({comments.length})</Text>
+            {comments.length > 0 ? (
+              comments.map((c) => (
+                <View key={c.id} style={[styles.commentCard, { backgroundColor: isDark ? 'rgba(20, 26, 34, 0.4)' : 'rgba(0,0,0,0.02)' }]}>
+                  <Text style={{ color: colors.textPrimary }}>{c.comment}</Text>
+                  <Text style={{ color: colors.textTertiary, fontSize: 12 }}>{new Date(c.created_at).toLocaleString()}</Text>
+                </View>
+              ))
+            ) : (
+              <Text style={{ color: colors.textSecondary, fontStyle: 'italic' }}>No updates yet</Text>
+            )}
+          </View>
+
+          {/* Comment Input */}
+          <View style={[styles.commentInputContainer, { backgroundColor: isDark ? 'rgba(20, 26, 34, 0.6)' : colors.card, borderColor: colors.border }]}>
             <TextInput
-              style={[styles.editInput, { 
-                color: colors.textPrimary, 
-                backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.03)',
-                borderColor: colors.border,
-              }]}
-              value={editTitle}
-              onChangeText={setEditTitle}
-              placeholder="Enter title..."
+              style={[styles.commentInput, { color: colors.textPrimary }]}
+              placeholder="Add an update..."
               placeholderTextColor={colors.textTertiary}
-              maxLength={100}
-            />
-            
-            <Text style={[styles.editLabel, { color: colors.textTertiary, marginTop: Spacing.sm }]}>
-              Description
-            </Text>
-            <TextInput
-              style={[styles.editInput, styles.editTextArea, { 
-                color: colors.textPrimary,
-                backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.03)',
-                borderColor: colors.border,
-              }]}
-              value={editDescription}
-              onChangeText={setEditDescription}
-              placeholder="Enter description..."
-              placeholderTextColor={colors.textTertiary}
+              value={commentText}
+              onChangeText={setCommentText}
               multiline
               maxLength={500}
-              numberOfLines={4}
             />
-            
-            <View style={styles.editButtons}>
-              <TouchableOpacity
-                style={[styles.editButton, styles.cancelEditButton, { borderColor: colors.border }]}
-                onPress={() => {
-                  setIsEditing(false);
-                  setEditTitle(ticket.title);
-                  setEditDescription(ticket.description || '');
-                }}
-                disabled={savingEdit}
-              >
-                <Text style={[styles.editButtonText, { color: colors.textSecondary }]}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.editButton, styles.saveEditButton, { 
-                  backgroundColor: editTitle.trim() ? Colors.primary : colors.border,
-                  opacity: editTitle.trim() && !savingEdit ? 1 : 0.5,
-                }]}
-                onPress={handleSaveEdit}
-                disabled={!editTitle.trim() || savingEdit}
-              >
-                {savingEdit ? (
-                  <ActivityIndicator size="small" color="#FFF" />
-                ) : (
-                  <Text style={[styles.editButtonText, { color: '#FFF' }]}>Save</Text>
-                )}
-              </TouchableOpacity>
-            </View>
+            <TouchableOpacity
+              style={[styles.sendButton, { backgroundColor: commentText.trim() ? Colors.primary : colors.border }]}
+              onPress={handleAddComment}
+              disabled={!commentText.trim() || submittingComment}
+            >
+              {submittingComment ? <ActivityIndicator size="small" color="#FFF" /> : <Ionicons name="send" size={20} color="#FFF" />}
+            </TouchableOpacity>
           </View>
-        ) : (
-          <>
-            <View style={styles.titleRow}>
-              <Text style={[styles.ticketTitle, { color: colors.textPrimary, flex: 1 }]}>
-                {ticket.title}
-              </Text>
-              {/* Edit button - only for open tickets not yet assigned */}
-              {ticket.status === 'open' && !ticket.assigned_to && (
-                <TouchableOpacity
-                  style={styles.editIconButton}
-                  onPress={() => {
-                    setEditTitle(ticket.title);
-                    setEditDescription(ticket.description || '');
-                    setIsEditing(true);
-                  }}
-                >
-                  <Ionicons name="pencil" size={20} color={Colors.primary} />
-                </TouchableOpacity>
-              )}
-            </View>
-            {ticket.description && (
-              <Text style={[styles.ticketDesc, { color: colors.textSecondary }]}>
-                {ticket.description}
-              </Text>
-            )}
-          </>
-        )}
-
-        {/* Info Grid */}
-        <View style={[
-          styles.infoCard,
-          {
-            backgroundColor: isDark ? 'rgba(20, 26, 34, 0.55)' : 'rgba(255, 255, 255, 0.85)',
-            borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.04)',
-          },
-        ]}>
-          <InfoRow icon="pricetag-outline" label="Category" value={ticket.category || '—'} colors={colors} />
-          <InfoRow icon="calendar-outline" label="Created" value={new Date(ticket.created_at).toLocaleString()} colors={colors} />
-          {ticket.assigned_to_name && (
-            <InfoRow icon="person-outline" label="Assigned To" value={ticket.assigned_to_name} colors={colors} />
-          )}
-          {ticket.location && (
-            <InfoRow icon="location-outline" label="Location" value={ticket.location} colors={colors} />
-          )}
-          {ticket.floor_number != null && (
-            <InfoRow icon="layers-outline" label="Floor" value={`Floor ${ticket.floor_number}`} colors={colors} />
-          )}
-          {ticket.resolved_at && (
-            <InfoRow icon="checkmark-done-outline" label="Resolved" value={new Date(ticket.resolved_at).toLocaleString()} colors={colors} />
-          )}
-        </View>
-
-        {/* SLA Progress */}
-        {ticket.sla_deadline && !isCompleted && (
-          <View style={[styles.slaCard, {
-            backgroundColor: isDark ? 'rgba(20, 26, 34, 0.55)' : 'rgba(255, 255, 255, 0.85)',
-            borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.04)',
-          }]}>
-            <Text style={[styles.slaTitle, { color: colors.textPrimary }]}>SLA Progress</Text>
-            <View style={[styles.slaBar, { backgroundColor: colors.border }]}>
-              <View style={[styles.slaFill, {
-                width: `${slaProgress * 100}%`,
-                backgroundColor: slaProgress > 0.8 ? Colors.error : slaProgress > 0.5 ? Colors.warning : Colors.success,
-              }]} />
-            </View>
-            <View style={styles.slaLabels}>
-              <Text style={[styles.slaLabel, { color: colors.textTertiary }]}>
-                {ticket.sla_breached ? '⚠ SLA Breached' : `${Math.round(slaProgress * 100)}% elapsed`}
-              </Text>
-              <Text style={[styles.slaLabel, { color: colors.textTertiary }]}>
-                Due: {new Date(ticket.sla_deadline).toLocaleString()}
-              </Text>
-            </View>
-          </View>
-        )}
-
-        {/* Before/After Photos */}
-        {(ticket.photo_before_url || ticket.photo_after_url) && (
-          <View style={styles.photoSection}>
-            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Photos</Text>
-            <View style={styles.photoRow}>
-              {ticket.photo_before_url && (
-                <View style={styles.photoCol}>
-                  <Text style={[styles.photoLabel, { color: colors.textSecondary }]}>Before</Text>
-                  <Image source={{ uri: ticket.photo_before_url }} style={styles.photo} />
-                </View>
-              )}
-              {ticket.photo_after_url && (
-                <View style={styles.photoCol}>
-                  <Text style={[styles.photoLabel, { color: colors.textSecondary }]}>After</Text>
-                  <Image source={{ uri: ticket.photo_after_url }} style={styles.photo} />
-                </View>
-              )}
-            </View>
-          </View>
-        )}
-
-        {/* Resolution Notes */}
-        {ticket.resolution_notes && (
-          <View style={[styles.resolutionCard, {
-            backgroundColor: `${Colors.success}10`,
-            borderColor: `${Colors.success}30`,
-          }]}>
-            <View style={styles.resolutionHeader}>
-              <Ionicons name="checkmark-circle" size={18} color={Colors.success} />
-              <Text style={[styles.resolutionTitle, { color: Colors.success }]}>Resolution</Text>
-            </View>
-            <Text style={[styles.resolutionText, { color: colors.textPrimary }]}>
-              {ticket.resolution_notes}
-            </Text>
-          </View>
-        )}
-
-        {/* Rating (for completed tickets) */}
-        {isCompleted && (
-          <View style={[styles.ratingCard, {
-            backgroundColor: isDark ? 'rgba(20, 26, 34, 0.55)' : 'rgba(255, 255, 255, 0.85)',
-            borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.04)',
-          }]}>
-            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
-              {ticket.rating ? 'Your Rating' : 'Rate this resolution'}
-            </Text>
-            <View style={styles.starsRow}>
-              {[1, 2, 3, 4, 5].map(star => (
-                <TouchableOpacity
-                  key={star}
-                  onPress={() => !ticket.rating && handleRate(star)}
-                  disabled={!!ticket.rating || ratingSubmitting}
-                >
-                  <Ionicons
-                    name={star <= (ticket.rating || 0) ? 'star' : 'star-outline'}
-                    size={32}
-                    color={star <= (ticket.rating || 0) ? '#FBBF24' : '#9CA3AF'}
-                  />
-                </TouchableOpacity>
-              ))}
-            </View>
-          </View>
-        )}
-
-        {/* Cancel Button (for pending tickets) */}
-        {['open', 'in_progress', 'on_hold'].includes(ticket.status) && (
-          <TouchableOpacity
-            style={[styles.cancelButton, { borderColor: Colors.error }]}
-            onPress={handleCancelTicket}
-          >
-            <Ionicons name="close-circle-outline" size={20} color={Colors.error} />
-            <Text style={[styles.cancelButtonText, { color: Colors.error }]}>
-              Cancel Request
-            </Text>
-          </TouchableOpacity>
-        )}
-
-        {/* Comments */}
-        <View style={styles.commentsSection}>
-          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
-            Updates ({comments.length})
-          </Text>
-          
-          {comments.length > 0 ? (
-            comments.map((c) => (
-              <View key={c.id} style={[styles.commentCard, {
-                backgroundColor: isDark ? 'rgba(20, 26, 34, 0.4)' : 'rgba(0, 0, 0, 0.02)',
-                borderColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.04)',
-              }]}>
-                <Text style={[styles.commentText, { color: colors.textPrimary }]}>{c.comment}</Text>
-                <Text style={[styles.commentDate, { color: colors.textTertiary }]}>
-                  {new Date(c.created_at).toLocaleString()}
-                </Text>
-              </View>
-            ))
-          ) : (
-            <Text style={[styles.noComments, { color: colors.textSecondary }]}>
-              No updates yet. Add one below.
-            </Text>
-          )}
-        </View>
-
-        {/* Add Comment Input */}
-        <View style={[styles.commentInputContainer, {
-          backgroundColor: isDark ? 'rgba(20, 26, 34, 0.6)' : colors.card,
-          borderColor: colors.border,
-        }]}>
-          <TextInput
-            style={[styles.commentInput, { color: colors.textPrimary }]}
-            placeholder="Add an update..."
-            placeholderTextColor={colors.textTertiary}
-            value={commentText}
-            onChangeText={setCommentText}
-            multiline
-            maxLength={500}
-            editable={!submittingComment}
-          />
-          <TouchableOpacity
-            style={[
-              styles.sendButton,
-              { 
-                backgroundColor: commentText.trim() ? Colors.primary : colors.border,
-                opacity: commentText.trim() && !submittingComment ? 1 : 0.5,
-              },
-            ]}
-            onPress={handleAddComment}
-            disabled={!commentText.trim() || submittingComment}
-          >
-            {submittingComment ? (
-              <ActivityIndicator size="small" color="#FFF" />
-            ) : (
-              <Ionicons name="send" size={20} color="#FFF" />
-            )}
-          </TouchableOpacity>
-        </View>
-
         </ScrollView>
       </KeyboardAvoidingView>
-    </SafeAreaView>
-  );
-}
 
-function InfoRow({ icon, label, value, colors }: {
-  icon: keyof typeof Ionicons.glyphMap;
-  label: string;
-  value: string;
-  colors: any;
-}) {
-  return (
-    <View style={styles.infoRow}>
-      <View style={styles.infoLeft}>
-        <Ionicons name={icon} size={16} color={colors.textTertiary} />
-        <Text style={[styles.infoLabel, { color: colors.textTertiary }]}>{label}</Text>
-      </View>
-      <Text style={[styles.infoValue, { color: colors.textPrimary }]}>{value}</Text>
-    </View>
+      {/* Reassignment Modal */}
+      <Modal
+        visible={showReassignModal}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setShowReassignModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { backgroundColor: colors.card }]}>
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>Reassign Ticket</Text>
+              <TouchableOpacity onPress={() => setShowReassignModal(false)}>
+                <Ionicons name="close" size={24} color={colors.textPrimary} />
+              </TouchableOpacity>
+            </View>
+            
+            <TextInput
+              style={[styles.searchInput, { color: colors.textPrimary, borderColor: colors.border, backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.03)' }]}
+              placeholder="Search users..."
+              placeholderTextColor={colors.textTertiary}
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+            />
+
+            <FlatList
+              data={filteredUsers}
+              keyExtractor={(item) => item.id}
+              renderItem={({ item }) => (
+                <TouchableOpacity
+                  style={[styles.userItem, { borderBottomColor: colors.border }]}
+                  onPress={() => handleReassign(item.id, item.full_name)}
+                  disabled={reassigning}
+                >
+                  <View>
+                    <Text style={{ color: colors.textPrimary, fontWeight: '600' }}>{item.full_name}</Text>
+                    <Text style={{ color: colors.textSecondary, fontSize: 12 }}>{item.email} • {item.role}</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
+                </TouchableOpacity>
+              )}
+              ListEmptyComponent={
+                <Text style={{ color: colors.textSecondary, textAlign: 'center', padding: Spacing.md }}>
+                  No users found
+                </Text>
+              }
+            />
+          </View>
+        </View>
+      </Modal>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
   loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-  },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: Spacing.md },
   backBtn: { width: 40, height: 40, justifyContent: 'center', alignItems: 'center' },
   headerTitle: { ...Typography.headlineMedium, flex: 1, textAlign: 'center' },
   content: { padding: Spacing.lg, paddingBottom: Spacing['3xl'] },
   badgeRow: { flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.md },
-  statusBadge: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    paddingHorizontal: 12, paddingVertical: 6, borderRadius: Radius.full,
-  },
+  statusBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 6, borderRadius: Radius.full },
   statusDot: { width: 8, height: 8, borderRadius: 4 },
   statusText: { ...Typography.labelMedium, textTransform: 'capitalize' },
-  priorityBadge: {
-    borderWidth: 1, paddingHorizontal: 12, paddingVertical: 6, borderRadius: Radius.full,
-  },
+  priorityBadge: { borderWidth: 1, paddingHorizontal: 12, paddingVertical: 6, borderRadius: Radius.full },
   priorityText: { ...Typography.labelMedium, textTransform: 'capitalize' },
-  ticketTitle: { ...Typography.displayMedium, marginBottom: 8 },
+  timerCard: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, padding: Spacing.md, borderRadius: Radius.lg, marginBottom: Spacing.md },
+  timerLabel: { ...Typography.bodyMedium },
+  timerValue: { ...Typography.titleMedium, fontWeight: '700', marginLeft: 'auto' },
+  titleRow: { flexDirection: 'row', alignItems: 'center', marginBottom: Spacing.sm },
+  ticketTitle: { ...Typography.displaySmall, fontWeight: '600' },
+  editIconButton: { width: 36, height: 36, borderRadius: 18, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(112, 143, 150, 0.1)' },
   ticketDesc: { ...Typography.bodyLarge, marginBottom: Spacing.lg, lineHeight: 24 },
-  infoCard: { borderRadius: Radius.lg, borderWidth: 1, padding: Spacing.md, marginBottom: Spacing.md },
-  infoRow: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    paddingVertical: 8, borderBottomWidth: 0.5, borderBottomColor: 'rgba(128,128,128,0.1)',
-  },
-  infoLeft: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  infoLabel: { ...Typography.labelMedium },
-  infoValue: { ...Typography.bodyMedium, fontWeight: '500' },
-  slaCard: { borderRadius: Radius.lg, borderWidth: 1, padding: Spacing.md, marginBottom: Spacing.md },
-  slaTitle: { ...Typography.titleMedium, marginBottom: 8 },
-  slaBar: { height: 6, borderRadius: 3, overflow: 'hidden' },
-  slaFill: { height: '100%', borderRadius: 3 },
-  slaLabels: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 6 },
-  slaLabel: { ...Typography.labelSmall },
-  photoSection: { marginBottom: Spacing.md },
-  sectionTitle: { ...Typography.titleLarge, marginBottom: Spacing.sm },
-  photoRow: { flexDirection: 'row', gap: Spacing.md },
-  photoCol: { flex: 1 },
-  photoLabel: { ...Typography.labelMedium, marginBottom: 4 },
-  photo: { width: '100%', height: 160, borderRadius: Radius.md },
-  resolutionCard: {
-    borderRadius: Radius.lg, borderWidth: 1, padding: Spacing.md, marginBottom: Spacing.md,
-  },
-  resolutionHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 },
-  resolutionTitle: { ...Typography.titleMedium },
-  resolutionText: { ...Typography.bodyMedium, lineHeight: 22 },
-  ratingCard: {
-    borderRadius: Radius.lg, borderWidth: 1, padding: Spacing.md,
-    marginBottom: Spacing.md, alignItems: 'center',
-  },
-  starsRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
+  editContainer: { marginBottom: Spacing.md },
+  editLabel: { ...Typography.labelMedium, marginBottom: 6 },
+  editInput: { borderWidth: 1, borderRadius: Radius.md, padding: Spacing.sm, ...Typography.bodyMedium },
+  editTextArea: { minHeight: 100, textAlignVertical: 'top' },
+  editButtons: { flexDirection: 'row', justifyContent: 'flex-end', gap: Spacing.sm, marginTop: Spacing.md },
+  editButton: { paddingVertical: 10, paddingHorizontal: 20, borderRadius: Radius.md, borderWidth: 1 },
+  reassignButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', padding: Spacing.md, borderRadius: Radius.md, marginBottom: Spacing.md, gap: Spacing.sm },
+  reassignText: { color: '#FFF', ...Typography.bodyMedium, fontWeight: '600' },
+  cancelButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', padding: Spacing.md, borderRadius: Radius.md, borderWidth: 1, marginBottom: Spacing.lg, gap: Spacing.sm },
+  cancelText: { ...Typography.bodyMedium, fontWeight: '600' },
   commentsSection: { marginBottom: Spacing.lg },
-  commentCard: {
-    borderRadius: Radius.md, borderWidth: 1, padding: Spacing.sm, marginBottom: Spacing.sm,
-  },
-  commentText: { ...Typography.bodyMedium, marginBottom: 4 },
-  commentDate: { ...Typography.labelSmall },
-  noComments: { ...Typography.bodyMedium, textAlign: 'center', paddingVertical: Spacing.md, fontStyle: 'italic' },
-  cancelButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: Radius.md,
-    borderWidth: 1,
-    marginBottom: Spacing.lg,
-    gap: 8,
-  },
-  cancelButtonText: {
-    ...Typography.bodyMedium,
-    fontWeight: '600',
-  },
-  commentInputContainer: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    padding: Spacing.sm,
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-    marginTop: Spacing.md,
-    marginBottom: Spacing.xl,
-  },
-  commentInput: {
-    flex: 1,
-    ...Typography.bodyMedium,
-    maxHeight: 100,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-  },
-  sendButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginLeft: Spacing.sm,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 8,
-  },
-  editIconButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: 'rgba(112, 143, 150, 0.1)',
-  },
-  editContainer: {
-    marginBottom: Spacing.md,
-  },
-  editLabel: {
-    ...Typography.labelMedium,
-    marginBottom: 6,
-  },
-  editInput: {
-    ...Typography.bodyMedium,
-    borderWidth: 1,
-    borderRadius: Radius.md,
-    padding: Spacing.sm,
-  },
-  editTextArea: {
-    minHeight: 100,
-    textAlignVertical: 'top',
-  },
-  editButtons: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: Spacing.sm,
-    marginTop: Spacing.md,
-  },
-  editButton: {
-    paddingVertical: 10,
-    paddingHorizontal: 20,
-    borderRadius: Radius.md,
-    minWidth: 80,
-    alignItems: 'center',
-  },
-  cancelEditButton: {
-    borderWidth: 1,
-  },
-  saveEditButton: {
-    backgroundColor: Colors.primary,
-  },
-  editButtonText: {
-    ...Typography.bodyMedium,
-    fontWeight: '600',
-  },
+  sectionTitle: { ...Typography.titleMedium, marginBottom: Spacing.md },
+  commentCard: { padding: Spacing.md, borderRadius: Radius.md, marginBottom: Spacing.sm },
+  commentInputContainer: { flexDirection: 'row', alignItems: 'flex-end', padding: Spacing.sm, borderRadius: Radius.lg, borderWidth: 1 },
+  commentInput: { flex: 1, ...Typography.bodyMedium, maxHeight: 100, paddingVertical: 8, paddingHorizontal: 12 },
+  sendButton: { width: 40, height: 40, borderRadius: 20, justifyContent: 'center', alignItems: 'center', marginLeft: Spacing.sm },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
+  modalContent: { borderTopLeftRadius: Radius.lg, borderTopRightRadius: Radius.lg, padding: Spacing.lg, maxHeight: '80%' },
+  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.md },
+  modalTitle: { ...Typography.titleLarge },
+  searchInput: { borderWidth: 1, borderRadius: Radius.md, padding: Spacing.md, marginBottom: Spacing.md },
+  userItem: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: Spacing.md, borderBottomWidth: 1 },
 });
