@@ -1,17 +1,29 @@
-import { useFonts } from 'expo-font';
+import { useFonts as useExpoFonts } from 'expo-font';
 import { useEffect, useState } from 'react';
 import * as SplashScreen from 'expo-splash-screen';
+import {
+  Poppins_400Regular,
+  Poppins_500Medium,
+  Poppins_600SemiBold,
+  Poppins_700Bold,
+} from '@expo-google-fonts/poppins';
+import {
+  Urbanist_400Regular,
+  Urbanist_500Medium,
+  Urbanist_600SemiBold,
+  Urbanist_700Bold,
+} from '@expo-google-fonts/urbanist';
 
 export function useLoadFonts() {
-  const [fontsLoaded, fontError] = useFonts({
-    'Poppins-Regular': require('@expo-google-fonts/poppins/Poppins_400Regular.ttf'),
-    'Poppins-Medium': require('@expo-google-fonts/poppins/Poppins_500Medium.ttf'),
-    'Poppins-SemiBold': require('@expo-google-fonts/poppins/Poppins_600SemiBold.ttf'),
-    'Poppins-Bold': require('@expo-google-fonts/poppins/Poppins_700Bold.ttf'),
-    'Urbanist-Regular': require('@expo-google-fonts/urbanist/Urbanist_400Regular.ttf'),
-    'Urbanist-Medium': require('@expo-google-fonts/urbanist/Urbanist_500Medium.ttf'),
-    'Urbanist-SemiBold': require('@expo-google-fonts/urbanist/Urbanist_600SemiBold.ttf'),
-    'Urbanist-Bold': require('@expo-google-fonts/urbanist/Urbanist_700Bold.ttf'),
+  const [fontsLoaded, fontError] = useExpoFonts({
+    'Poppins-Regular': Poppins_400Regular,
+    'Poppins-Medium': Poppins_500Medium,
+    'Poppins-SemiBold': Poppins_600SemiBold,
+    'Poppins-Bold': Poppins_700Bold,
+    'Urbanist-Regular': Urbanist_400Regular,
+    'Urbanist-Medium': Urbanist_500Medium,
+    'Urbanist-SemiBold': Urbanist_600SemiBold,
+    'Urbanist-Bold': Urbanist_700Bold,
   });
 
   const [isReady, setIsReady] = useState(false);
