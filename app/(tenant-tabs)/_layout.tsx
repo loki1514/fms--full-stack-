@@ -1,12 +1,9 @@
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '@/context/ThemeContext';
-import { Colors } from '@/theme/colors';
-import { useNotifications } from '@/hooks/useNotifications';
 
 export default function TenantTabsLayout() {
-  const { colors, theme } = useTheme();
-  const { unreadCount } = useNotifications();
+  const { colors } = useTheme();
 
   return (
     <Tabs
@@ -43,25 +40,6 @@ export default function TenantTabsLayout() {
           title: 'Requests',
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="document-text-outline" size={size} color={color} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="notifications"
-        options={{
-          title: 'Notifications',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="notifications-outline" size={size} color={color} />
-          ),
-          tabBarBadge: unreadCount > 0 ? (unreadCount > 99 ? '99+' : unreadCount) : undefined,
-        }}
-      />
-      <Tabs.Screen
-        name="documents"
-        options={{
-          title: 'Docs',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="folder-outline" size={size} color={color} />
           ),
         }}
       />
