@@ -107,7 +107,39 @@ export default function TicketDetailScreen() {
     }
   };
 
-  const handleAddComment = async () => {
+  const handleCancelTicket = () => {
+    if (!ticket) return;
+    
+    Alert.alert(
+      'Cancel Request',
+      'Are you sure you want to cancel this request? This action cannot be undone.',
+      [
+        { text: 'Keep', style: 'cancel' },
+        { 
+          text: 'Cancel Request', 
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              const { error } = await supabase
+                .from('tickets')
+                .update({ 
+                  status: 'cancelled',
+                  cancelled_at: new Date().toISOString(),
+                })
+                .eq('id', ticket.id);
+
+              if (error) throw error;
+              
+              showSuccess('Request cancelled', 'Your request has been cancelled');
+              await fetchTicket();
+            } catch (err: any) {
+              showError('Error', err.message);
+            }
+          }
+        },
+      ]
+    );
+  };
     if (!ticket || !commentText.trim()) return;
     
     setSubmittingComment(true);
@@ -333,6 +365,19 @@ export default function TicketDetailScreen() {
           </View>
         )}
 
+        {/* Cancel Button (for pending tickets) */}
+        {['open', 'in_progress', 'on_hold'].includes(ticket.status) && (
+          <TouchableOpacity
+            style={[styles.cancelButton, { borderColor: Colors.error }]}
+            onPress={handleCancelTicket}
+          >
+            <Ionicons name="close-circle-outline" size={20} color={Colors.error} />
+            <Text style={[styles.cancelButtonText, { color: Colors.error }]}>
+              Cancel Request
+            </Text>
+          </TouchableOpacity>
+        )}
+
         {/* Comments */}
         <View style={styles.commentsSection}>
           <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
@@ -479,6 +524,21 @@ const styles = StyleSheet.create({
   commentText: { ...Typography.bodyMedium, marginBottom: 4 },
   commentDate: { ...Typography.labelSmall },
   noComments: { ...Typography.bodyMedium, textAlign: 'center', paddingVertical: Spacing.md, fontStyle: 'italic' },
+  cancelButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    marginBottom: Spacing.lg,
+    gap: 8,
+  },
+  cancelButtonText: {
+    ...Typography.bodyMedium,
+    fontWeight: '600',
+  },
   commentInputContainer: {
     flexDirection: 'row',
     alignItems: 'flex-end',
