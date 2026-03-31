@@ -1,7 +1,8 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
   RefreshControl, Image, Alert, ActivityIndicator,
+  TextInput, KeyboardAvoidingView, Platform, Keyboard,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -10,6 +11,7 @@ import { useTheme } from '@/context/ThemeContext';
 import { Colors } from '@/theme/colors';
 import { Spacing, Radius, Typography, Shadows } from '@/theme/theme';
 import { supabase } from '@/lib/supabase';
+import { useToast } from '@/components/feedback';
 import { TicketRow } from '@/hooks/useTickets';
 
 const STATUS_COLORS: Record<string, string> = {
@@ -40,12 +42,18 @@ export default function TicketDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors, theme } = useTheme();
   const router = useRouter();
+  const { showSuccess, showError } = useToast();
   const isDark = theme === 'dark';
+  const scrollViewRef = useRef<ScrollView>(null);
 
   const [ticket, setTicket] = useState<TicketRow | null>(null);
   const [comments, setComments] = useState<Comment[]>([]);
   const [loading, setLoading] = useState(true);
   const [ratingSubmitting, setRatingSubmitting] = useState(false);
+  
+  // Comment input state
+  const [commentText, setCommentText] = useState('');
+  const [submittingComment, setSubmittingComment] = useState(false);
 
   const fetchTicket = useCallback(async () => {
     if (!id) return;
@@ -91,10 +99,48 @@ export default function TicketDetailScreen() {
 
       if (error) throw error;
       setTicket({ ...ticket, rating });
+      showSuccess('Thank you!', 'Your rating has been submitted');
     } catch (err: any) {
-      Alert.alert('Error', err.message);
+      showError('Error', err.message);
     } finally {
       setRatingSubmitting(false);
+    }
+  };
+
+  const handleAddComment = async () => {
+    if (!ticket || !commentText.trim()) return;
+    
+    setSubmittingComment(true);
+    try {
+      const { data: userData } = await supabase.auth.getUser();
+      if (!userData.user) throw new Error('Not authenticated');
+
+      const { error } = await supabase
+        .from('ticket_comments')
+        .insert({
+          ticket_id: ticket.id,
+          comment: commentText.trim(),
+          user_id: userData.user.id,
+          is_internal: false,
+        });
+
+      if (error) throw error;
+      
+      setCommentText('');
+      Keyboard.dismiss();
+      showSuccess('Comment added', 'Your update has been posted');
+      
+      // Refresh comments
+      await fetchTicket();
+      
+      // Scroll to bottom
+      setTimeout(() => {
+        scrollViewRef.current?.scrollToEnd({ animated: true });
+      }, 100);
+    } catch (err: any) {
+      showError('Error', err.message);
+    } finally {
+      setSubmittingComment(false);
     }
   };
 
@@ -144,10 +190,16 @@ export default function TicketDetailScreen() {
         <View style={{ width: 40 }} />
       </View>
 
-      <ScrollView
-        contentContainerStyle={styles.content}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={fetchTicket} />}
+      <KeyboardAvoidingView 
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1 }}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
       >
+        <ScrollView
+          ref={scrollViewRef}
+          contentContainerStyle={styles.content}
+          refreshControl={<RefreshControl refreshing={loading} onRefresh={fetchTicket} />}
+        >
         {/* Status + Priority Row */}
         <View style={styles.badgeRow}>
           <View style={[styles.statusBadge, { backgroundColor: `${statusColor}20` }]}>
@@ -282,10 +334,13 @@ export default function TicketDetailScreen() {
         )}
 
         {/* Comments */}
-        {comments.length > 0 && (
-          <View style={styles.commentsSection}>
-            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Updates</Text>
-            {comments.map((c) => (
+        <View style={styles.commentsSection}>
+          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
+            Updates ({comments.length})
+          </Text>
+          
+          {comments.length > 0 ? (
+            comments.map((c) => (
               <View key={c.id} style={[styles.commentCard, {
                 backgroundColor: isDark ? 'rgba(20, 26, 34, 0.4)' : 'rgba(0, 0, 0, 0.02)',
                 borderColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.04)',
@@ -295,10 +350,50 @@ export default function TicketDetailScreen() {
                   {new Date(c.created_at).toLocaleString()}
                 </Text>
               </View>
-            ))}
-          </View>
-        )}
-      </ScrollView>
+            ))
+          ) : (
+            <Text style={[styles.noComments, { color: colors.textSecondary }]}>
+              No updates yet. Add one below.
+            </Text>
+          )}
+        </View>
+
+        {/* Add Comment Input */}
+        <View style={[styles.commentInputContainer, {
+          backgroundColor: isDark ? 'rgba(20, 26, 34, 0.6)' : colors.card,
+          borderColor: colors.border,
+        }]}>
+          <TextInput
+            style={[styles.commentInput, { color: colors.textPrimary }]}
+            placeholder="Add an update..."
+            placeholderTextColor={colors.textTertiary}
+            value={commentText}
+            onChangeText={setCommentText}
+            multiline
+            maxLength={500}
+            editable={!submittingComment}
+          />
+          <TouchableOpacity
+            style={[
+              styles.sendButton,
+              { 
+                backgroundColor: commentText.trim() ? Colors.primary : colors.border,
+                opacity: commentText.trim() && !submittingComment ? 1 : 0.5,
+              },
+            ]}
+            onPress={handleAddComment}
+            disabled={!commentText.trim() || submittingComment}
+          >
+            {submittingComment ? (
+              <ActivityIndicator size="small" color="#FFF" />
+            ) : (
+              <Ionicons name="send" size={20} color="#FFF" />
+            )}
+          </TouchableOpacity>
+        </View>
+
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -383,4 +478,29 @@ const styles = StyleSheet.create({
   },
   commentText: { ...Typography.bodyMedium, marginBottom: 4 },
   commentDate: { ...Typography.labelSmall },
+  noComments: { ...Typography.bodyMedium, textAlign: 'center', paddingVertical: Spacing.md, fontStyle: 'italic' },
+  commentInputContainer: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    padding: Spacing.sm,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    marginTop: Spacing.md,
+    marginBottom: Spacing.xl,
+  },
+  commentInput: {
+    flex: 1,
+    ...Typography.bodyMedium,
+    maxHeight: 100,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+  },
+  sendButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginLeft: Spacing.sm,
+  },
 });
