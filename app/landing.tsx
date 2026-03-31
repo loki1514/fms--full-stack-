@@ -15,6 +15,8 @@ import {
 import Animated, { useSharedValue, useAnimatedStyle, withSpring, withTiming, withDelay } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { springs } from '@/animations/reanimated-presets';
+import { Colors } from '@/theme/colors';
+import { FontFamily } from '@/theme/theme';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -149,7 +151,7 @@ export default function LandingScreen() {
                 source={require('../public/autopilot-logo-new.png')}
                 style={styles.logo}
                 resizeMode="contain"
-                tintColor="#1A2332"
+                tintColor={Colors.light.foreground}
               />
             </Animated.View>
             
@@ -205,7 +207,7 @@ const STATUSBAR_HEIGHT =
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FAFBFC',
+    backgroundColor: Colors.light.background,
   },
   backgroundImage: {
     flex: 1,
@@ -246,15 +248,16 @@ const styles = StyleSheet.create({
     width: 130,
   },
   loginBtn: {
-    backgroundColor: '#1A2332',
+    backgroundColor: Colors.light.foreground,
     paddingVertical: 9,
     paddingHorizontal: 20,
     borderRadius: 7,
   },
   loginBtnText: {
-    color: '#FFFFFF',
+    color: Colors.light.surface,
+    fontFamily: FontFamily.bodyMedium,
     fontSize: 11,
-    fontWeight: '800',
+    fontWeight: '600',
     letterSpacing: 2,
   },
   bottomContent: {
@@ -262,9 +265,10 @@ const styles = StyleSheet.create({
     paddingBottom: Platform.OS === 'ios' ? 56 : 44,
   },
   heading: {
-    color: '#1A2332',
+    fontFamily: FontFamily.display,
+    color: Colors.light.foreground,
     fontSize: 34,
-    fontWeight: '700',
+    fontWeight: '600',
     lineHeight: 44,
     letterSpacing: -0.5,
     marginBottom: 16,
@@ -280,6 +284,7 @@ const styles = StyleSheet.create({
     marginRight: 10,
   },
   subtitleText: {
+    fontFamily: FontFamily.body,
     color: 'rgba(26, 35, 50, 0.55)',
     fontSize: 13,
     fontWeight: '400',
@@ -289,18 +294,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
-    backgroundColor: '#708F96',
+    backgroundColor: Colors.primary,
     paddingVertical: 14,
     paddingHorizontal: 24,
     borderRadius: 12,
   },
   getStartedText: {
-    color: '#FFFFFF',
+    fontFamily: FontFamily.bodyMedium,
+    color: Colors.light.surface,
     fontSize: 16,
-    fontWeight: '600',
+    fontWeight: '500',
   },
   arrow: {
-    color: '#FFFFFF',
+    fontFamily: FontFamily.bodyMedium,
+    color: Colors.light.surface,
     fontSize: 18,
   },
 });

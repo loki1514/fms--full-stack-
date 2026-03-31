@@ -8,6 +8,7 @@ import Animated, { useSharedValue, useAnimatedStyle, withSpring, withTiming, wit
 import { useRouter } from 'expo-router';
 import { useAuth } from '@/hooks/useAuth';
 import { Colors } from '@/theme/colors';
+import { FontFamily, Radius, Shadows } from '@/theme/theme';
 import { springs } from '@/animations/reanimated-presets';
 
 export default function LoginScreen() {
@@ -121,7 +122,7 @@ export default function LoginScreen() {
             <TextInput
               style={styles.input}
               placeholder="you@company.com"
-              placeholderTextColor="rgba(26, 35, 50, 0.4)"
+              placeholderTextColor={Colors.light.textTertiary}
               value={email}
               onChangeText={setEmail}
               keyboardType="email-address"
@@ -136,7 +137,7 @@ export default function LoginScreen() {
             <TextInput
               style={styles.input}
               placeholder="••••••••"
-              placeholderTextColor="rgba(26, 35, 50, 0.4)"
+              placeholderTextColor={Colors.light.textTertiary}
               value={password}
               onChangeText={setPassword}
               secureTextEntry
@@ -152,7 +153,7 @@ export default function LoginScreen() {
             <Animated.View
               style={[
                 styles.loginButton,
-                { backgroundColor: loading ? '#8AA5AC' : '#708F96' },
+                { backgroundColor: loading ? Colors.primaryLight : Colors.primary },
                 buttonStyle,
               ]}
             >
@@ -184,7 +185,7 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FAFBFC',
+    backgroundColor: Colors.light.background,
   },
   scrollContent: {
     flexGrow: 1,
@@ -203,50 +204,50 @@ const styles = StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: 16,
-    backgroundColor: '#708F96',
+    backgroundColor: Colors.primary,
     justifyContent: 'center',
     alignItems: 'center',
   },
   logoText: {
-    color: '#FFFFFF',
+    fontFamily: FontFamily.display,
+    color: Colors.light.surface,
     fontSize: 24,
-    fontWeight: '700',
+    fontWeight: '600',
     letterSpacing: -0.5,
   },
   title: {
+    fontFamily: FontFamily.display,
     fontSize: 28,
-    fontWeight: '700',
-    color: '#1A2332',
+    fontWeight: '600',
+    color: Colors.light.foreground,
     marginBottom: 8,
     textAlign: 'center',
   },
   subtitle: {
+    fontFamily: FontFamily.body,
     fontSize: 15,
-    color: 'rgba(26, 35, 50, 0.55)',
+    color: Colors.light.textSecondary,
     textAlign: 'center',
   },
   card: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
+    backgroundColor: Colors.light.surface,
+    borderRadius: Radius.lg,
     padding: 24,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-    elevation: 3,
+    borderColor: Colors.light.border,
+    ...Shadows.md,
   },
   errorBanner: {
     backgroundColor: 'rgba(239, 68, 68, 0.08)',
-    borderRadius: 8,
+    borderRadius: Radius.md,
     padding: 12,
     marginBottom: 16,
     borderLeftWidth: 3,
-    borderLeftColor: '#EF4444',
+    borderLeftColor: Colors.error,
   },
   errorText: {
-    color: '#EF4444',
+    fontFamily: FontFamily.body,
+    color: Colors.error,
     fontSize: 13,
     textAlign: 'center',
   },
@@ -254,31 +255,34 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   inputLabel: {
+    fontFamily: FontFamily.bodyMedium,
     fontSize: 13,
     fontWeight: '500',
-    color: 'rgba(26, 35, 50, 0.75)',
+    color: Colors.light.textSecondary,
     marginBottom: 6,
   },
   input: {
-    backgroundColor: '#F8FAFC',
+    fontFamily: FontFamily.body,
+    backgroundColor: Colors.light.surfaceElevated,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 10,
+    borderColor: Colors.light.border,
+    borderRadius: Radius.md,
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontSize: 15,
-    color: '#1A2332',
+    color: Colors.light.foreground,
   },
   loginButton: {
-    borderRadius: 10,
+    borderRadius: Radius.md,
     paddingVertical: 14,
     alignItems: 'center',
     marginTop: 8,
   },
   loginButtonText: {
-    color: '#FFFFFF',
+    fontFamily: FontFamily.bodyMedium,
+    color: Colors.light.surface,
     fontSize: 15,
-    fontWeight: '600',
+    fontWeight: '500',
   },
   linksRow: {
     flexDirection: 'row',
@@ -286,7 +290,8 @@ const styles = StyleSheet.create({
     marginTop: 16,
   },
   linkText: {
-    color: '#708F96',
+    fontFamily: FontFamily.bodyMedium,
+    color: Colors.primary,
     fontSize: 13,
     fontWeight: '500',
   },
@@ -295,8 +300,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   footerText: {
+    fontFamily: FontFamily.body,
     fontSize: 12,
-    color: 'rgba(26, 35, 50, 0.45)',
+    color: Colors.light.textTertiary,
     textAlign: 'center',
   },
 });

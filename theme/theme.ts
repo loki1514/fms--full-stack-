@@ -1,6 +1,7 @@
 /**
  * Foundever — Theme System
  * Spacing, radius, shadows, and typography tokens
+ * Aligned with web app globals.css
  */
 
 export const Spacing = {
@@ -60,72 +61,97 @@ export const Shadows = {
   },
 } as const;
 
+// Font families matching web app
+export const FontFamily = {
+  display: 'Poppins-SemiBold',
+  displayMedium: 'Poppins-Medium',
+  displayBold: 'Poppins-Bold',
+  body: 'Urbanist-Regular',
+  bodyMedium: 'Urbanist-Medium',
+  bodySemiBold: 'Urbanist-SemiBold',
+  bodyBold: 'Urbanist-Bold',
+} as const;
+
+// Typography aligned with web app design system
 export const Typography = {
   displayLarge: {
+    fontFamily: FontFamily.display,
     fontSize: 32,
     fontWeight: '600' as const,
     letterSpacing: -0.5,
     lineHeight: 40,
   },
   displayMedium: {
+    fontFamily: FontFamily.display,
     fontSize: 28,
     fontWeight: '600' as const,
     letterSpacing: -0.3,
     lineHeight: 36,
   },
   headlineLarge: {
+    fontFamily: FontFamily.displayMedium,
     fontSize: 24,
     fontWeight: '500' as const,
     letterSpacing: -0.2,
     lineHeight: 32,
   },
   headlineMedium: {
+    fontFamily: FontFamily.displayMedium,
     fontSize: 20,
     fontWeight: '500' as const,
     letterSpacing: -0.1,
     lineHeight: 28,
   },
   titleLarge: {
+    fontFamily: FontFamily.bodyMedium,
     fontSize: 18,
     fontWeight: '500' as const,
     lineHeight: 26,
   },
   titleMedium: {
+    fontFamily: FontFamily.bodyMedium,
     fontSize: 16,
     fontWeight: '500' as const,
     lineHeight: 24,
   },
   bodyLarge: {
+    fontFamily: FontFamily.body,
     fontSize: 16,
     fontWeight: '400' as const,
     lineHeight: 24,
   },
   bodyMedium: {
+    fontFamily: FontFamily.body,
     fontSize: 14,
     fontWeight: '400' as const,
     lineHeight: 20,
   },
   bodySmall: {
+    fontFamily: FontFamily.body,
     fontSize: 12,
     fontWeight: '400' as const,
     lineHeight: 16,
   },
   labelLarge: {
+    fontFamily: FontFamily.bodyMedium,
     fontSize: 14,
     fontWeight: '500' as const,
     lineHeight: 20,
   },
   labelMedium: {
+    fontFamily: FontFamily.bodyMedium,
     fontSize: 12,
     fontWeight: '500' as const,
     lineHeight: 16,
   },
   labelSmall: {
+    fontFamily: FontFamily.bodyMedium,
     fontSize: 11,
     fontWeight: '500' as const,
     lineHeight: 16,
   },
   metric: {
+    fontFamily: FontFamily.display,
     fontSize: 28,
     fontWeight: '600' as const,
     letterSpacing: -0.5,
